@@ -192,3 +192,10 @@ html[data-design="neon"] .stack span:first-child { border-radius: 6px 0 0 6px; }
 html[data-design="neon"] .stack span:last-child { border-radius: 0 6px 6px 0; }
 html[data-design="neon"] select, html[data-design="neon"] button:not([data-design-pick]) { background: rgba(255,255,255,.08); }
 html[data-design="neon"] select option { background: #0a0d1f; }
+
+/* Tor-Prognose */
+.goals { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-secondary); }
+.goals b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.xg { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center; gap: 8px; margin-bottom: 10px; }
+.xgnum { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
+html[data-design="stadion"] .xgnum { color: var(--accent); font-family: ui-monospace, "SF Mono", Menlo, monospace; }

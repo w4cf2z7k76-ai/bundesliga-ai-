@@ -140,3 +140,15 @@ def test_fixtures_add_odds_only_for_known_matches(tmp_path):
     assert st["matches"] == 0 and st["odds"] == 3
     assert con.execute("SELECT DISTINCT observed_at FROM odds_snapshots").fetchall() == [("2026-10-08T10:00:00+00:00",)]
     assert con.execute("SELECT COUNT(*) FROM matches").fetchone()[0] == 1   # unbekanntes Spiel wird nicht angelegt
+
+
+def test_score_summary_consistent_with_1x2():
+    s = models.score_summary(1.8, 0.9, top=5)
+    assert len(s["top_scores"]) == 5
+    probs = [p for _, _, p in s["top_scores"]]
+    assert probs == sorted(probs, reverse=True)
+    m = models.score_matrix(1.8, 0.9)
+    assert m.sum() == pytest.approx(1.0)
+    p1x2 = models.poisson_1x2(np.array([1.8]), np.array([0.9]), 10)[0]
+    assert np.tril(m, -1).sum() == pytest.approx(p1x2[0])   # Heimsiege stimmen mit 1X2 überein
+    assert 0 < s["p_over25"] < 1

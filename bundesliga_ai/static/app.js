@@ -24,6 +24,12 @@ function initials(name) {
   return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 3)).toUpperCase();
 }
 const badge = name => `<span class="badge" aria-hidden="true">${esc(initials(name))}</span>`;
+function goalsLine(m) {
+  if (m.lambda_home == null) return "";
+  const t = m.top_score;
+  return `<div class="goals"><span>Erwartete Tore <b>${num(m.lambda_home, 1)} : ${num(m.lambda_away, 1)}</b></span>
+    ${t ? `<span>wahrscheinlichstes Ergebnis <b>${t[0]}:${t[1]}</b> · ${pct(t[2])}</span>` : ""}</div>`;
+}
 function favorite(p) {
   if (!p || p.p_home == null) return "";
   const i = [p.p_home, p.p_draw, p.p_away].indexOf(Math.max(p.p_home, p.p_draw, p.p_away));
@@ -110,7 +116,7 @@ async function viewDashboard(q) {
           ${hidePred(m) ? `<span class="lbl">Modell</span><span class="na">deaktiviert (Daten veraltet)</span>` : stack(m.p_home != null ? m : null, "Modell")}
           ${stack(m.market, "Markt")}
         </div>
-        ${hidePred(m) ? "" : favorite(m)}
+        ${hidePred(m) ? "" : goalsLine(m) + favorite(m)}
       </a>`).join("") || `<p class="muted">Keine Spiele.</p>`}`;
   const go = (s, d) => location.hash = `#/?saison=${encodeURIComponent(s)}${d ? "&spieltag=" + d : ""}`;
   document.getElementById("season").onchange = e => go(e.target.value);
@@ -143,6 +149,17 @@ async function viewMatch(id) {
         <td>${avg?.normalized ? pct(avg.normalized[k], 1) : "–"}</td><td>${main ? pct(main[k], 1) : "–"}</td></tr>`).join("")}</tbody>
     </table>
     <p class="small muted">Quote Ø = Durchschnittsquote vorab, Markt = normiert. Modell = Elo + Poisson (${esc(DEFAULT_MODEL)}). Normierung entfernt den Overround rechnerisch${avg?.normalized ? ` (hier ${pct(avg.normalized.overround, 1)})` : ""}, liefert aber keine gesicherten wahren Wahrscheinlichkeiten.</p></div>
+
+    ${a.score ? `<h2>Tor-Prognose</h2>
+    <div class="card">
+      <div class="xg"><div><div class="small muted">${esc(m.home)}</div><div class="xgnum">${num(a.score.lambda_home, 2)}</div></div>
+        <div class="small muted">erwartete Tore</div>
+        <div><div class="small muted">${esc(m.away)}</div><div class="xgnum">${num(a.score.lambda_away, 2)}</div></div></div>
+      <div class="tablewrap"><table><thead><tr><th>Ergebnis</th><th>Wahrscheinlichkeit</th></tr></thead><tbody>
+        ${a.score.top_scores.map(([h, g, p]) => `<tr><td>${h}:${g}</td><td>${pct(p, 1)}</td></tr>`).join("")}</tbody></table></div>
+      <p class="small muted">Mehr als 2,5 Tore: <b>${pct(a.score.p_over25)}</b>. Aus dem Poisson-Modell. Auch das wahrscheinlichste
+        Ergebnis tritt nur selten genau so ein. Im Test traf es in etwa jedem zehnten Spiel.</p>
+    </div>` : ""}
 
     <h2>Alle Modelle</h2>
     <div class="card tablewrap"><table>
@@ -227,6 +244,12 @@ async function viewLabor() {
     <h2>Log Loss je Testsaison</h2>
     <div class="card tablewrap"><table><thead><tr><th>Modell</th>${seasons.map(s => `<th>${s}/${String((+s + 1) % 100).padStart(2, "0")}</th>`).join("")}</tr></thead><tbody>
       ${models.map(n => `<tr>${nameCell(n)}${seasons.map(s => `<td>${num(e.per_season_test_log_loss[s][n], 4)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    ${e.score_test ? `<h2>Tor-Prognose im Test</h2>
+    <div class="card tablewrap"><table><thead><tr><th>Kennzahl</th><th>Poisson</th><th>Vergleich</th></tr></thead><tbody>
+      <tr><td>Exaktes Ergebnis getroffen</td><td>${pct(e.score_test.exact_score_hit_rate, 1)}</td><td>${pct(e.score_test.exact_score_hit_rate_baseline, 1)} (immer ${esc(e.score_test.baseline_score)})</td></tr>
+      <tr><td>Abweichung Tore je Team</td><td>${num(e.score_test.goals_mae, 2)}</td><td>${num(e.score_test.goals_mae_baseline, 2)} (Ligamittel)</td></tr>
+      <tr><td>Über 2,5 Tore (vorhergesagt / echt)</td><td>${pct(e.score_test.over25_predicted, 1)}</td><td>${pct(e.score_test.over25_observed, 1)}</td></tr>
+    </tbody></table><p class="small muted">Exakte Ergebnisse sind kaum vorhersagbar. Die erwarteten Tore liegen näher an der Wirklichkeit als der Ligadurchschnitt.</p></div>` : ""}
     <h2>Validierung (${e.splits.validation.n} Spiele)</h2>${metricsTable(e.splits.validation.rows)}
     <p class="small muted">Gewählte Parameter: ${esc(e.chosen?.elo_version)}, ${esc(e.chosen?.poisson_version)}. Ein komplexeres Modell wird nur übernommen,
       wenn es im unabhängigen Test robust besser ist.</p>`;

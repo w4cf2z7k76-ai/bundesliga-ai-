@@ -160,11 +160,13 @@ def cmd_evaluate(args) -> None:
     preds = {
         "league-baseline-v1": models.predict_league_baseline(hist, first_pred),
         elo_best.version: models.predict_elo(hist, first_pred, elo_best),
-        poi_best.version: models.predict_poisson(hist, first_pred, poi_best),
+        poi_best.version: None,  # unten zusammen mit den erwarteten Toren berechnet
         "market-avg-prematch": models.market_probs(hist[["avg_H", "avg_D", "avg_A"]].to_numpy()),
         "market-pinnacle-prematch": models.market_probs(hist[["ps_H", "ps_D", "ps_A"]].to_numpy()),
         "market-avg-closing (Referenz)": models.market_probs(hist[["avgc_H", "avgc_D", "avgc_A"]].to_numpy()),
     }
+    poi_p, poi_lam = models.predict_poisson(hist, first_pred, poi_best, return_lambdas=True)
+    preds[poi_best.version] = poi_p
     # einfache Kombination der zwei Sportmodelle (Gewicht fest 50/50, nicht optimiert)
     preds["elo+poisson-mean-v1"] = (preds[elo_best.version] + preds[poi_best.version]) / 2
 
@@ -192,7 +194,9 @@ def cmd_evaluate(args) -> None:
         con.executemany("INSERT INTO predictions VALUES (?,?,?,?,?,?,?)",
                         [(mid, "pre-match", name, *map(float, row), created)
                          for mid, row in zip(hist["match_id"][ok], p[ok])])
+    store_scores(con, list(hist["match_id"]), poi_lam, poi_best.version, created)
     con.commit()
+    score_eval = evaluate_scores(hist, poi_lam, test)
 
     # Bootstrap: Unterschied zum Markt (Test)
     tm = results["test"]["mask"]
@@ -212,12 +216,21 @@ def cmd_evaluate(args) -> None:
     calib = {n: ev.calibration_table(preds[n][tm], y[tm]) for n in [elo_best.version, poi_best.version, "market-avg-prematch"]}
 
     report = eval_report(results, boot, per_season, calib, elo_grid, poi_grid, elo_best, poi_best, dv, created)
+    se = score_eval
+    report += ("\n## Tor-Prognose (Poisson, Test)\n\n"
+               f"- Wahrscheinlichstes Ergebnis exakt getroffen: {se['exact_score_hit_rate']:.1%} "
+               f"(Vergleich: immer {se['baseline_score']} tippen: {se['exact_score_hit_rate_baseline']:.1%})\n"
+               f"- Mittlere Abweichung der erwarteten Tore je Team: {se['goals_mae']:.2f} "
+               f"(Ligamittel: {se['goals_mae_baseline']:.2f})\n"
+               f"- Über 2,5 Tore: vorhergesagt {se['over25_predicted']:.1%}, beobachtet {se['over25_observed']:.1%}, "
+               f"Brier {se['over25_brier']:.3f}\n")
     (REPORTS / "evaluation_report.md").write_text(report, encoding="utf-8")
     (REPORTS / "calibration.json").write_text(json.dumps(
         {n: t.assign(bin=t["bin"].astype(str)).to_dict("records") for n, t in calib.items()}, indent=2), encoding="utf-8")
     summary = {"created": created, "data_version": dv,
                "chosen": {"elo": vars(elo_best), "poisson": vars(poi_best),
                           "elo_version": elo_best.version, "poisson_version": poi_best.version},
+               "score_test": score_eval,
                "per_season_test_log_loss": {str(k): v for k, v in per_season.items()},
                "splits": {k: {"n": int(v["mask"].sum()), "rows": v["rows"]} for k, v in results.items()},
                "bootstrap_vs_market_test": boot}
@@ -262,6 +275,42 @@ def eval_report(results, boot, per_season, calib, elo_grid, poi_grid, elo_best, 
     return "\n".join(L) + "\n"
 
 
+def store_scores(con, match_ids, lam, version, created) -> int:
+    con.execute("DELETE FROM score_predictions WHERE model_version=? AND match_id IN (%s)"
+                % ",".join("?" * len(match_ids)), (version, *match_ids))
+    rows = []
+    for mid, (lh, la) in zip(match_ids, lam):
+        if np.isnan(lh):
+            continue
+        s = models.score_summary(lh, la)
+        rows.append((mid, version, s["lambda_home"], s["lambda_away"], json.dumps(s["top_scores"]), s["p_over25"], created))
+    con.executemany("INSERT INTO score_predictions VALUES (?,?,?,?,?,?,?)", rows)
+    return len(rows)
+
+
+def evaluate_scores(hist, lam, mask) -> dict:
+    """Wie gut sind Tor-Prognosen im Test? Mit einfacher Vergleichsbasis (Ligamittel aus Vorsaisons)."""
+    ok = mask & ~np.isnan(lam).any(1)
+    hg, ag = hist["hg"].to_numpy(float)[ok], hist["ag"].to_numpy(float)[ok]
+    lh, la = lam[ok, 0], lam[ok, 1]
+    top = np.array([models.score_summary(a, b, top=1)["top_scores"][0][:2] for a, b in zip(lh, la)])
+    train = (hist["season"] < 2023).to_numpy() & hist["result"].notna().to_numpy()
+    base_h, base_a = hist["hg"][train].mean(), hist["ag"][train].mean()
+    common = hist[train].groupby(["hg", "ag"]).size().idxmax()
+    over = np.array([models.score_summary(a, b, top=1)["p_over25"] for a, b in zip(lh, la)])
+    return {
+        "n": int(ok.sum()),
+        "exact_score_hit_rate": float(((top[:, 0] == hg) & (top[:, 1] == ag)).mean()),
+        "exact_score_hit_rate_baseline": float(((hg == common[0]) & (ag == common[1])).mean()),
+        "baseline_score": f"{int(common[0])}:{int(common[1])}",
+        "goals_mae": float((np.abs(lh - hg).mean() + np.abs(la - ag).mean()) / 2),
+        "goals_mae_baseline": float((np.abs(base_h - hg).mean() + np.abs(base_a - ag).mean()) / 2),
+        "over25_brier": float(((over - ((hg + ag) > 2)) ** 2).mean()),
+        "over25_observed": float(((hg + ag) > 2).mean()),
+        "over25_predicted": float(over.mean()),
+    }
+
+
 def cmd_predict(args) -> None:
     """Prognosen für die laufende Saison mit den auf der Validierung gewählten Parametern."""
     summary = json.loads((REPORTS / "evaluation_summary.json").read_text(encoding="utf-8"))
@@ -269,7 +318,7 @@ def cmd_predict(args) -> None:
     con = db.connect(DB_PATH)
     df = load_frame(con)
     elo = models.predict_elo(df, CURRENT, ep)
-    poi = models.predict_poisson(df, CURRENT, pp)
+    poi, lam = models.predict_poisson(df, CURRENT, pp, return_lambdas=True)
     preds = {ep.version: elo, pp.version: poi, "elo+poisson-mean-v1": (elo + poi) / 2}
     cur = (df["season"] == CURRENT).to_numpy()
     created = now_utc()
@@ -279,6 +328,8 @@ def cmd_predict(args) -> None:
         con.executemany("INSERT OR REPLACE INTO predictions VALUES (?,?,?,?,?,?,?)",
                         [(mid, "pre-match", name, *map(float, row), created) for mid, row in zip(df["match_id"][ok], p[ok])])
         n += int(ok.sum())
+    cur_ids = df["match_id"][cur]
+    store_scores(con, list(cur_ids), lam[cur], pp.version, created)
     con.commit()
     today = dt.date.today().isoformat()
     missing = int(((df["season"] == CURRENT) & df["result"].isna() & (df["kickoff_date"] < today)).sum())
