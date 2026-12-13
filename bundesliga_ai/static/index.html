@@ -1,20 +1,33 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-design="stadion">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BL AI">
-<meta name="theme-color" content="#191919">
+<meta name="theme-color" content="#0f2a1c">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/icon.svg">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="stylesheet" href="/static/style.css">
+<script>
+  // Design vor dem ersten Zeichnen setzen (kein Aufblitzen): ?design=… oder gespeicherte Wahl
+  (function () {
+    var d = new URLSearchParams(location.search).get("design") || localStorage.getItem("design") || "stadion";
+    if (["klar", "stadion", "neon"].indexOf(d) < 0) d = "stadion";
+    document.documentElement.dataset.design = d;
+  })();
+</script>
 <title>Bundesliga AI</title>
 </head>
 <body>
 <header class="top">
   <a class="brand" href="#/">Bundesliga AI</a>
+  <div class="designs" role="group" aria-label="Design">
+    <button data-design-pick="klar" title="Design Klar" aria-label="Design Klar"></button>
+    <button data-design-pick="stadion" title="Design Stadion" aria-label="Design Stadion"></button>
+    <button data-design-pick="neon" title="Design Neon" aria-label="Design Neon"></button>
+  </div>
   <nav>
     <a href="#/" data-nav="dashboard">Spieltag</a>
     <a href="#/labor" data-nav="labor">Modell-Labor</a>

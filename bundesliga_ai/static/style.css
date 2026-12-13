@@ -104,3 +104,91 @@ tr.best td { font-weight: 700; }
   border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
 .ver { font-size: 10px; white-space: normal; }
 @media (max-width: 640px) { .opt { display: none; } th, td { padding: 7px 5px; } }
+
+/* ======================================================= Design-Auswahl */
+.designs { display: flex; gap: 6px; margin-left: auto; order: 2; }
+.designs button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; }
+.designs button[data-design-pick="klar"] { background: linear-gradient(135deg, #ffffff 50%, #257de0 50%); }
+.designs button[data-design-pick="stadion"] { background: linear-gradient(135deg, #0f2a1c 50%, #3ddc84 50%); }
+.designs button[data-design-pick="neon"] { background: linear-gradient(135deg, #6a4ce2 0%, #338ced 100%); }
+.designs button.on { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.top nav { order: 3; width: 100%; }
+@media (min-width: 720px) { .top nav { order: 1; width: auto; } }
+
+/* Teamzeichen (neutrale Initialen, keine Vereinslogos) */
+.team { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mrow .home.team { justify-content: flex-end; }
+.badge { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; letter-spacing: .02em; background: var(--surface-0); border: 1px solid var(--border);
+  color: var(--text-secondary); }
+.fav { margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
+.fav b { color: var(--text-primary); }
+
+/* ============================================================ Stadion */
+html[data-design="stadion"] {
+  color-scheme: dark;
+  --surface-0: #0b1510;
+  --surface-1: #12221a;
+  --border: #21392b;
+  --text-primary: #eef5ef;
+  --text-secondary: #9db5a4;
+  --grid: #21392b;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --neutral: #6e8574;
+  --accent: #3ddc84;
+  --warn-bg: #3a2f10; --warn-ink: #f5d98a; --bad-bg: #3d1a1a; --bad-ink: #f4b4b4;
+  --radius: 6px;
+  font-family: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", -apple-system, sans-serif;
+}
+html[data-design="stadion"] body {
+  background:
+    repeating-linear-gradient(90deg, rgba(61,220,132,.035) 0 60px, transparent 60px 120px),
+    var(--surface-0);
+}
+html[data-design="stadion"] .top { background: #0f2a1c; border-bottom: 3px solid var(--accent); }
+html[data-design="stadion"] .brand { text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
+html[data-design="stadion"] h1, html[data-design="stadion"] h2 { text-transform: uppercase; letter-spacing: .04em; }
+html[data-design="stadion"] h1 { font-size: 26px; }
+html[data-design="stadion"] nav a.active { background: var(--accent); color: #08160e; }
+html[data-design="stadion"] .card { border-left: 4px solid var(--accent); }
+html[data-design="stadion"] .score { background: #08160e; color: var(--accent); font-size: 18px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; border: 1px solid var(--border); }
+html[data-design="stadion"] .badge { background: #08160e; color: var(--accent); border-color: var(--accent); border-radius: 4px; }
+html[data-design="stadion"] .mrow .home, html[data-design="stadion"] .mrow .away { font-size: 17px; }
+html[data-design="stadion"] .stack span { border-radius: 0 !important; }
+
+/* =============================================================== Neon */
+html[data-design="neon"] {
+  color-scheme: dark;
+  --surface-0: #0a0d1f;
+  --surface-1: rgba(255,255,255,.06);
+  --border: rgba(255,255,255,.12);
+  --text-primary: #f2f3ff;
+  --text-secondary: #a3a8d6;
+  --grid: rgba(255,255,255,.1);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --neutral: #6f74a6;
+  --warn-bg: rgba(242,166,0,.15); --warn-ink: #ffd88a; --bad-bg: rgba(236,70,71,.18); --bad-ink: #ffc0c0;
+  --radius: 20px;
+}
+html[data-design="neon"] body {
+  background:
+    radial-gradient(1000px 500px at 100% -10%, rgba(106,76,226,.45), transparent 60%),
+    radial-gradient(800px 500px at -20% 20%, rgba(51,140,237,.30), transparent 60%),
+    #0a0d1f;
+  background-attachment: fixed;
+}
+html[data-design="neon"] .top { background: rgba(10,13,31,.7); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+html[data-design="neon"] .brand { background: linear-gradient(90deg, #9887ef, #338ced); -webkit-background-clip: text;
+  background-clip: text; color: transparent; font-size: 18px; }
+html[data-design="neon"] nav a.active { background: linear-gradient(90deg, #6a4ce2, #338ced); color: #fff; }
+html[data-design="neon"] .card { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+html[data-design="neon"] .score { background: linear-gradient(135deg, #6a4ce2, #338ced); color: #fff; border-radius: 12px; font-size: 17px; }
+html[data-design="neon"] .badge { background: linear-gradient(135deg, rgba(152,135,239,.35), rgba(51,140,237,.35));
+  color: #fff; border-color: rgba(255,255,255,.25); width: 34px; height: 34px; }
+html[data-design="neon"] .stack { height: 10px; }
+html[data-design="neon"] .stack span:first-child { border-radius: 6px 0 0 6px; }
+html[data-design="neon"] .stack span:last-child { border-radius: 0 6px 6px 0; }
+html[data-design="neon"] select, html[data-design="neon"] button:not([data-design-pick]) { background: rgba(255,255,255,.08); }
+html[data-design="neon"] select option { background: #0a0d1f; }
