@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="de" data-design="klar">
+<html lang="de" data-design="stadion">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BL AI">
-<meta name="theme-color" content="#191919">
+<meta name="theme-color" content="#0f2a1c">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/icon.svg">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
@@ -13,8 +13,8 @@
 <script>
   // Design vor dem ersten Zeichnen setzen (kein Aufblitzen): ?design=… oder gespeicherte Wahl
   (function () {
-    var d = new URLSearchParams(location.search).get("design") || localStorage.getItem("design") || "klar";
-    if (["klar", "stadion", "neon"].indexOf(d) < 0) d = "klar";
+    var d = new URLSearchParams(location.search).get("design") || localStorage.getItem("design") || "stadion";
+    if (["klar", "stadion", "neon"].indexOf(d) < 0) d = "stadion";
     document.documentElement.dataset.design = d;
   })();
 </script>
