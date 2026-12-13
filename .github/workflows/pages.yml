@@ -10,9 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write   # schreibt die fertige App in den Branch gh-pages
 
 concurrency:
   group: pages
@@ -41,18 +39,12 @@ jobs:
         run: python -m bundesliga_ai.export_static --out site
       - name: Berichte mitliefern
         run: cp -r reports site/reports
-      - uses: actions/upload-pages-artifact@v3
+      - name: App in Branch gh-pages veröffentlichen
         if: github.event_name != 'pull_request'
+        uses: peaceiris/actions-gh-pages@v4
         with:
-          path: site
-
-  deploy:
-    if: github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site
+          publish_branch: gh-pages
+          force_orphan: true          # nur den aktuellen Stand behalten, keine wachsende Historie
+          commit_message: "App-Update"
