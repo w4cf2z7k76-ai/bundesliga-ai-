@@ -66,9 +66,11 @@ def matches(season: str | None = None, matchday: int | None = None, team: str | 
         sql = ("SELECT m.match_id, m.season, m.matchday, m.kickoff_date, m.kickoff_utc, m.home_id, th.name AS home, "
                "m.away_id, ta.name AS away, m.home_goals, m.away_goals, m.result, m.status, "
                "p.p_home, p.p_draw, p.p_away, p.model_version, "
+               "sp.lambda_home, sp.lambda_away, sp.top_scores, sp.p_over25, "
                "oh.decimal_odds AS odds_h, od.decimal_odds AS odds_d, oa.decimal_odds AS odds_a "
                "FROM matches m JOIN teams th ON th.team_id=m.home_id JOIN teams ta ON ta.team_id=m.away_id "
-               "LEFT JOIN predictions p ON p.match_id=m.match_id AND p.model_version=? ")
+               "LEFT JOIN predictions p ON p.match_id=m.match_id AND p.model_version=? "
+               "LEFT JOIN score_predictions sp ON sp.match_id=m.match_id ")
         for s, al in zip("HDA", ("oh", "od", "oa")):
             sql += (f"LEFT JOIN odds_snapshots {al} ON {al}.match_id=m.match_id AND {al}.bookmaker='Market average' "
                     f"AND {al}.observation='pre-match' AND {al}.selection='{s}' ")
@@ -83,6 +85,8 @@ def matches(season: str | None = None, matchday: int | None = None, team: str | 
         out = rows(c, sql + " ORDER BY m.kickoff_date, m.kickoff_utc, m.match_id", *args)
         for r in out:
             r["market"] = _normalize(r["odds_h"], r["odds_d"], r["odds_a"])
+            ts = r.pop("top_scores")
+            r["top_score"] = json.loads(ts)[0] if ts else None
         return {"season": season, "model": model, "matches": out}
 
 
@@ -132,15 +136,21 @@ def analysis(match_id: str):
         sources = rows(c, "SELECT s.source, s.url, s.fetched_at, s.note, o.home_goals, o.away_goals, o.kickoff_local "
                           "FROM match_observations o JOIN source_files s USING(source_id) WHERE match_id=?", match_id)
         issues = rows(c, "SELECT severity, kind, detail FROM data_issues WHERE match_id=?", match_id)
+        score = rows(c, "SELECT model_version, lambda_home, lambda_away, top_scores, p_over25 FROM score_predictions "
+                        "WHERE match_id=?", match_id)
+        for sc in score:
+            sc["top_scores"] = json.loads(sc["top_scores"])
+        score = score[0] if score else None
         fresh = freshness(c)
         warn = None
         if m["status"] == "scheduled" and m["season"] == fresh["season"] and fresh["stale"]:
             warn = ("Daten veraltet: vergangene Spiele ohne Ergebnis. Prognosen für dieses Spiel sind deaktiviert, "
                     "bis der Import aktualisiert wurde.")
             preds = []
+            score = None
         if m["status"] == "scheduled" and not books:
             warn = (warn + " " if warn else "") + "Keine Quoten für dieses Spiel vorhanden – Marktvergleich deaktiviert."
-        return {"match": m, "odds": list(books.values()), "predictions": preds, "sources": sources, "issues": issues,
+        return {"match": m, "odds": list(books.values()), "predictions": preds, "score": score, "sources": sources, "issues": issues,
                 "form": {"home": _form(c, m["home_id"], m["kickoff_date"]), "away": _form(c, m["away_id"], m["kickoff_date"])},
                 "warning": warn}
 

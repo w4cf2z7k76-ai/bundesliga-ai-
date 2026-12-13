@@ -225,3 +225,19 @@ def predict_poisson(df: pd.DataFrame, first_season: int, p: PoissonParams, retur
             out[target] = poisson_1x2(lh, la, p.max_goals)
             lam[target] = np.c_[lh, la]
     return (out, lam) if return_lambdas else out
+
+
+def score_matrix(lh: float, la: float, max_goals: int = 10) -> np.ndarray:
+    g = np.arange(max_goals + 1)
+    m = np.outer(poisson.pmf(g, lh), poisson.pmf(g, la))
+    return m / m.sum()
+
+
+def score_summary(lh: float, la: float, top: int = 5, max_goals: int = 10) -> dict:
+    """Wahrscheinlichste Ergebnisse und P(über 2,5 Tore) aus zwei unabhängigen Poisson-Verteilungen."""
+    m = score_matrix(lh, la, max_goals)
+    flat = np.argsort(m, axis=None)[::-1][:top]
+    scores = [[int(i // m.shape[1]), int(i % m.shape[1]), float(m.flat[i])] for i in flat]
+    i, j = np.indices(m.shape)
+    return {"lambda_home": float(lh), "lambda_away": float(la), "top_scores": scores,
+            "p_over25": float(m[(i + j) > 2].sum())}

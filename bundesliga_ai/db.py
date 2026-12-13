@@ -83,6 +83,17 @@ CREATE TABLE IF NOT EXISTS predictions (
     PRIMARY KEY (match_id, model_version)
 );
 
+CREATE TABLE IF NOT EXISTS score_predictions (
+    match_id      TEXT NOT NULL REFERENCES matches(match_id),
+    model_version TEXT NOT NULL,
+    lambda_home   REAL NOT NULL,         -- erwartete Tore Heim
+    lambda_away   REAL NOT NULL,         -- erwartete Tore Gast
+    top_scores    TEXT NOT NULL,         -- JSON: [[heim, gast, wahrscheinlichkeit], ...]
+    p_over25      REAL NOT NULL,         -- P(mehr als 2,5 Tore)
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (match_id, model_version)
+);
+
 CREATE TABLE IF NOT EXISTS evaluation_runs (
     run_id        INTEGER PRIMARY KEY,
     created_at    TEXT NOT NULL,
