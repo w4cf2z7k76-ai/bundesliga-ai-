@@ -30,7 +30,7 @@ Prognosen und veröffentlicht die App als statische Seite:
 
 Am iPhone in Safari öffnen → *Teilen* → *Zum Home-Bildschirm*. Manuell aktualisieren:
 GitHub → *Actions* → *Daten aktualisieren und App veröffentlichen* → *Run workflow*.
-Die App liegt im Branch `gh-pages` (Settings → Pages → Source: Deploy from a branch, `gh-pages`).
+Einstellung im Repo: *Settings → Pages → Source: GitHub Actions*.
 
 Hinweis: Die Seite ist öffentlich erreichbar (wie das Repository). Die Datenbank wird nicht veröffentlicht.
 
