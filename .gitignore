@@ -5,3 +5,5 @@ __pycache__/
 # Rohdaten und Datenbank werden per 'cli import' erzeugt
 data/
 site/
+reports/experiments_report.md
+reports/experiments_summary.json

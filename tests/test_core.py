@@ -53,15 +53,16 @@ def _synthetic(n_seasons=7, seed=0):
     return pd.DataFrame(rows)
 
 
-@pytest.mark.parametrize("model", ["elo", "poisson"])
+@pytest.mark.parametrize("model", ["elo", "poisson", "elo-v2"])
 def test_no_future_leakage(model):
     """Ein geändertes späteres Ergebnis darf frühere Prognosen nicht verändern."""
     df = _synthetic()
     df2 = df.copy()
     cut = len(df) - 20
     df2.loc[cut:, ["hg", "ag", "result"]] = [9, 0, "H"]
-    run = (lambda d: models.predict_elo(d, 2019, models.EloParams())) if model == "elo" else \
-          (lambda d: models.predict_poisson(d, 2019, models.PoissonParams(window_days=2000)))
+    run = {"elo": lambda d: models.predict_elo(d, 2019, models.EloParams()),
+           "elo-v2": lambda d: models.predict_elo(d, 2019, models.EloParams(mov=True, k_home=5)),
+           "poisson": lambda d: models.predict_poisson(d, 2019, models.PoissonParams(window_days=2000))}[model]
     a, b = run(df), run(df2)
     same_day_or_later = df["date"] >= df.loc[cut, "date"]
     m = ~same_day_or_later.to_numpy() & ~np.isnan(a).any(1)
@@ -167,3 +168,31 @@ def test_fixtures_do_not_overwrite_existing_odds(tmp_path):
     con.execute("INSERT INTO source_files VALUES (2,'football-data','f',NULL,'t2','s2',?,NULL)", (str(f),))
     importer.import_football_data(con, f, 2, 2026, observed_at="2026-12-10T05:00:00+00:00")
     assert con.execute("SELECT decimal_odds FROM odds_snapshots WHERE selection='H'").fetchone()[0] == 1.50
+
+
+def test_dixon_coles_reduces_to_poisson_and_sums_to_one():
+    lh, la = np.array([1.6, 0.8]), np.array([1.1, 2.0])
+    assert np.allclose(models.dixon_coles_1x2(lh, la, 0.0), models.poisson_1x2(lh, la, 10))
+    p = models.dixon_coles_1x2(lh, la, -0.15)
+    assert np.allclose(p.sum(1), 1)
+    # negatives rho erhöht die Remis-Wahrscheinlichkeit (mehr 0:0 und 1:1)
+    assert (p[:, 1] > models.poisson_1x2(lh, la, 10)[:, 1]).all()
+    m = models.score_matrix(1.6, 1.1, rho=-0.15)
+    assert np.isclose(m.sum(), 1) and np.isclose(np.trace(m), p[0, 1], atol=1e-9)
+
+
+def test_elo_v2_flags_off_equals_v1():
+    df = _synthetic()
+    a = models.elo_ratings_walkforward(df, models.EloParams(k=20, home_adv=80))
+    b = models.elo_ratings_walkforward(df, models.EloParams(k=20, home_adv=80, mov=False, k_home=0.0))
+    assert np.allclose(a, b, equal_nan=True)
+
+
+def test_shot_blend_uses_only_previous_seasons():
+    import pandas as pd
+    df = pd.DataFrame({"season": [2016, 2016, 2017], "hg": [1.0, 2.0, 1.0], "ag": [0.0, 1.0, 1.0],
+                       "hst": [4.0, 6.0, 5.0], "ast": [2.0, 3.0, 4.0]})
+    th, _ = models.blended_goals(df, 0.5)
+    df2 = df.copy(); df2.loc[2, ["hg", "hst"]] = [9.0, 1.0]
+    th2, _ = models.blended_goals(df2, 0.5)
+    assert np.allclose(th[:2], th2[:2])   # spätere Saison ändert frühere Zielwerte nicht

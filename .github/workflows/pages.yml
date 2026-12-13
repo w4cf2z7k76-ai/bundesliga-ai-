@@ -35,6 +35,8 @@ jobs:
         run: python -m bundesliga_ai.cli evaluate > /dev/null
       - name: Prognosen laufende Saison
         run: python -m bundesliga_ai.cli predict
+      - name: Verbesserungsversuche (Phase 2) neu bewerten
+        run: python -m bundesliga_ai.cli experiments > /dev/null
       - name: Tests
         run: python -m pytest -q
       - name: Statische App exportieren

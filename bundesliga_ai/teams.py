@@ -69,3 +69,17 @@ def seed(con) -> None:
         "INSERT OR REPLACE INTO team_aliases VALUES (?, ?)",
         [(a, t) for t, (n, al) in TEAMS.items() for a in sorted({n, *al})],
     )
+
+
+def ensure_team(con, name: str, strict: bool = True) -> str:
+    """Kanonische team_id. strict=False (2. Bundesliga): unbekannte Vereine bekommen eine eigene ID."""
+    try:
+        return team_id(name)
+    except UnknownTeam:
+        if strict:
+            raise
+    import re
+    slug = "x-" + re.sub(r"[^a-z0-9]+", "-", _norm(name)).strip("-")
+    con.execute("INSERT OR IGNORE INTO teams VALUES (?, ?)", (slug, name.strip()))
+    con.execute("INSERT OR IGNORE INTO team_aliases VALUES (?, ?)", (name.strip(), slug))
+    return slug

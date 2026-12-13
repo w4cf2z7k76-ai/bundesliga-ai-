@@ -45,6 +45,21 @@ CREATE TABLE IF NOT EXISTS matches (
     primary_source_id INTEGER REFERENCES source_files(source_id)
 );
 
+-- 2. Bundesliga: gleiche Struktur, eigene Tabelle (nur als Modell-Input, z. B. für Aufsteiger)
+CREATE TABLE IF NOT EXISTS matches_bl2 (
+    match_id TEXT PRIMARY KEY, season TEXT NOT NULL, matchday INTEGER, kickoff_date TEXT NOT NULL, kickoff_utc TEXT,
+    home_id TEXT NOT NULL, away_id TEXT NOT NULL, home_goals INTEGER, away_goals INTEGER, result TEXT,
+    status TEXT NOT NULL, primary_source_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS match_stats (
+    match_id TEXT PRIMARY KEY,               -- Spiel aus matches oder matches_bl2
+    home_shots INTEGER, away_shots INTEGER,
+    home_shots_on_target INTEGER, away_shots_on_target INTEGER,
+    home_corners INTEGER, away_corners INTEGER,
+    source_id INTEGER REFERENCES source_files(source_id)
+);
+
 CREATE TABLE IF NOT EXISTS match_observations (
     match_id   TEXT NOT NULL REFERENCES matches(match_id),
     source_id  INTEGER NOT NULL REFERENCES source_files(source_id),

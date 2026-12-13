@@ -27,6 +27,10 @@ REPORTS = ROOT / "reports"
 FIRST_SEASON, LAST_COMPLETE, CURRENT = 2016, 2025, 2026
 
 
+DC_MODEL = "dixon-coles-v1"
+APP_MODEL = "elo+dc-mean-v2"     # in der App angezeigt; Wahl begründet in reports/experiments_report.md
+
+
 def now_utc() -> str:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
 
@@ -40,7 +44,8 @@ def cmd_import(args) -> None:
     teams.seed(con)
     log = []
     for y in range(args.first, CURRENT + 1):
-        steps = [(sources.football_data_spec(y), importer.import_football_data)]
+        steps = [(sources.football_data_spec(y), importer.import_football_data),
+                 (sources.football_data_spec(y, "D2"), "D2")]
         if y == CURRENT:
             # laufende Saison: OpenLigaDB (aktuell gepflegt) vor openfootball, danach Quoten kommender Spiele
             steps.append((sources.openligadb_spec(y), importer.import_openligadb))
@@ -55,7 +60,9 @@ def cmd_import(args) -> None:
                 log.append((y, spec.source, None, "nicht verfügbar"))
                 continue
             path, fetched = con.execute("SELECT raw_path, fetched_at FROM source_files WHERE source_id=?", (sid,)).fetchone()
-            if fn == "fixtures":
+            if fn == "D2":
+                stats = importer.import_football_data(con, Path(path), sid, y, div="D2")
+            elif fn == "fixtures":
                 stats = importer.import_football_data(con, Path(path), sid, y, observed_at=fetched)
             else:
                 stats = fn(con, Path(path), sid, y)
@@ -113,12 +120,26 @@ def import_report(con, log) -> str:
 
 
 # ==================================================================== evaluate
-def load_frame(con) -> pd.DataFrame:
+_SHOTS = ("s.home_shots AS hs, s.away_shots AS as_, s.home_shots_on_target AS hst, s.away_shots_on_target AS ast")
+
+
+def _base_frame(con, table: str) -> pd.DataFrame:
     df = pd.read_sql_query(
-        "SELECT match_id, season, kickoff_date, home_id AS home, away_id AS away, home_goals AS hg, away_goals AS ag, result "
-        "FROM matches ORDER BY kickoff_date, match_id", con)
+        f"SELECT m.match_id, m.season, m.kickoff_date, m.home_id AS home, m.away_id AS away, m.home_goals AS hg, "
+        f"m.away_goals AS ag, m.result, {_SHOTS} FROM {table} m LEFT JOIN match_stats s USING(match_id) "
+        "ORDER BY m.kickoff_date, m.match_id", con)
     df["season"] = df["season"].str[:4].astype(int)
     df["date"] = pd.to_datetime(df["kickoff_date"]).to_numpy().astype("datetime64[D]")
+    return df
+
+
+def load_bl2(con) -> pd.DataFrame:
+    """2. Bundesliga – nur als zusätzliche Trainingsdaten, nie bewertet."""
+    return _base_frame(con, "matches_bl2").reset_index(drop=True)
+
+
+def load_frame(con) -> pd.DataFrame:
+    df = _base_frame(con, "matches")
     for book, obs, tag in [("Market average", "pre-match", "avg"), ("Pinnacle", "pre-match", "ps"),
                            ("Market average", "closing", "avgc"), ("Pinnacle", "closing", "psc")]:
         o = pd.read_sql_query("SELECT match_id, selection, decimal_odds FROM odds_snapshots WHERE bookmaker=? AND observation=?",
@@ -144,8 +165,9 @@ def cmd_evaluate(args) -> None:
     # ---- Parameterwahl nur auf Validierung
     print("Elo-Raster …")
     elo_grid = []
-    for k, h, r in itertools.product([10, 15, 20, 25], [40, 60, 80, 100], [0.1, 0.2, 0.33]):
-        p = models.EloParams(k=k, home_adv=h, regress=r)
+    for k, h, r, mov, kh in itertools.product([5, 10, 15, 20], [60, 80, 100], [0.1, 0.2, 0.33],
+                                              [False, True], [0.0, 5.0, 10.0]):
+        p = models.EloParams(k=k, home_adv=h, regress=r, mov=mov, k_home=kh)
         pr = models.predict_elo(hist, first_pred, p)
         elo_grid.append((ev.metrics(pr[val], y[val])["log_loss"], p))
     elo_best = min(elo_grid, key=lambda t: t[0])[1]
@@ -167,12 +189,17 @@ def cmd_evaluate(args) -> None:
     }
     poi_p, poi_lam = models.predict_poisson(hist, first_pred, poi_best, return_lambdas=True)
     preds[poi_best.version] = poi_p
-    # einfache Kombination der zwei Sportmodelle (Gewicht fest 50/50, nicht optimiert)
-    preds["elo+poisson-mean-v1"] = (preds[elo_best.version] + preds[poi_best.version]) / 2
+    # Dixon-Coles: ρ je Saison nur aus Vorsaisons
+    preds[DC_MODEL], rhos = models.predict_dixon_coles(hist, poi_lam, first_pred)
+    ok_l = ~np.isnan(poi_lam).any(1)
+    rho_next = models.fit_rho(poi_lam[ok_l, 0], poi_lam[ok_l, 1], hist["hg"].to_numpy()[ok_l], hist["ag"].to_numpy()[ok_l])
+    rho_row = hist["season"].map(rhos).fillna(0.0).to_numpy()
+    # App-Modell: Mittel aus Elo und Dixon-Coles (Gewicht fest 50/50, nicht optimiert)
+    preds[APP_MODEL] = (preds[elo_best.version] + preds[DC_MODEL]) / 2
 
     dv = data_version(con)
     created = now_utc()
-    core = ["league-baseline-v1", elo_best.version, poi_best.version, "market-avg-prematch", "elo+poisson-mean-v1"]
+    core = ["league-baseline-v1", elo_best.version, poi_best.version, DC_MODEL, "market-avg-prematch", APP_MODEL]
     results = {}
     for split, mask in [("validation", val), ("test", test)]:
         ok = mask.copy()
@@ -194,9 +221,9 @@ def cmd_evaluate(args) -> None:
         con.executemany("INSERT INTO predictions VALUES (?,?,?,?,?,?,?)",
                         [(mid, "pre-match", name, *map(float, row), created)
                          for mid, row in zip(hist["match_id"][ok], p[ok])])
-    store_scores(con, list(hist["match_id"]), poi_lam, poi_best.version, created)
+    store_scores(con, list(hist["match_id"]), poi_lam, poi_best.version, created, rho_row)
     con.commit()
-    score_eval = evaluate_scores(hist, poi_lam, test)
+    score_eval = evaluate_scores(hist, poi_lam, test, rho_row)
 
     # Bootstrap: Unterschied zum Markt (Test)
     tm = results["test"]["mask"]
@@ -213,7 +240,7 @@ def cmd_evaluate(args) -> None:
         sm = tm & (hist["season"] == s).to_numpy()
         per_season[s] = {n: ev.metrics(p[sm & ~np.isnan(p).any(1)], y[sm & ~np.isnan(p).any(1)])["log_loss"]
                          for n, p in preds.items()}
-    calib = {n: ev.calibration_table(preds[n][tm], y[tm]) for n in [elo_best.version, poi_best.version, "market-avg-prematch"]}
+    calib = {n: ev.calibration_table(preds[n][tm], y[tm]) for n in [APP_MODEL, elo_best.version, "market-avg-prematch"]}
 
     report = eval_report(results, boot, per_season, calib, elo_grid, poi_grid, elo_best, poi_best, dv, created)
     se = score_eval
@@ -229,7 +256,9 @@ def cmd_evaluate(args) -> None:
         {n: t.assign(bin=t["bin"].astype(str)).to_dict("records") for n, t in calib.items()}, indent=2), encoding="utf-8")
     summary = {"created": created, "data_version": dv,
                "chosen": {"elo": vars(elo_best), "poisson": vars(poi_best),
-                          "elo_version": elo_best.version, "poisson_version": poi_best.version},
+                          "elo_version": elo_best.version, "poisson_version": poi_best.version,
+                          "rho_by_season": {str(k): v for k, v in rhos.items()}, "rho_next": rho_next,
+                          "app_model": APP_MODEL},
                "score_test": score_eval,
                "per_season_test_log_loss": {str(k): v for k, v in per_season.items()},
                "splits": {k: {"n": int(v["mask"].sum()), "rows": v["rows"]} for k, v in results.items()},
@@ -275,29 +304,32 @@ def eval_report(results, boot, per_season, calib, elo_grid, poi_grid, elo_best, 
     return "\n".join(L) + "\n"
 
 
-def store_scores(con, match_ids, lam, version, created) -> int:
+def store_scores(con, match_ids, lam, version, created, rho=None) -> int:
     con.execute("DELETE FROM score_predictions WHERE model_version=? AND match_id IN (%s)"
                 % ",".join("?" * len(match_ids)), (version, *match_ids))
     rows = []
-    for mid, (lh, la) in zip(match_ids, lam):
+    rho = np.zeros(len(match_ids)) if rho is None else np.broadcast_to(rho, (len(match_ids),))
+    for mid, (lh, la), r in zip(match_ids, lam, rho):
         if np.isnan(lh):
             continue
-        s = models.score_summary(lh, la)
+        s = models.score_summary(lh, la, rho=float(r))
         rows.append((mid, version, s["lambda_home"], s["lambda_away"], json.dumps(s["top_scores"]), s["p_over25"], created))
     con.executemany("INSERT INTO score_predictions VALUES (?,?,?,?,?,?,?)", rows)
     return len(rows)
 
 
-def evaluate_scores(hist, lam, mask) -> dict:
+def evaluate_scores(hist, lam, mask, rho=None) -> dict:
     """Wie gut sind Tor-Prognosen im Test? Mit einfacher Vergleichsbasis (Ligamittel aus Vorsaisons)."""
     ok = mask & ~np.isnan(lam).any(1)
     hg, ag = hist["hg"].to_numpy(float)[ok], hist["ag"].to_numpy(float)[ok]
     lh, la = lam[ok, 0], lam[ok, 1]
-    top = np.array([models.score_summary(a, b, top=1)["top_scores"][0][:2] for a, b in zip(lh, la)])
+    rr = np.zeros(len(hist)) if rho is None else np.broadcast_to(rho, (len(hist),))
+    rr = rr[ok]
+    top = np.array([models.score_summary(a, b, top=1, rho=float(r))["top_scores"][0][:2] for a, b, r in zip(lh, la, rr)])
     train = (hist["season"] < 2023).to_numpy() & hist["result"].notna().to_numpy()
     base_h, base_a = hist["hg"][train].mean(), hist["ag"][train].mean()
     common = hist[train].groupby(["hg", "ag"]).size().idxmax()
-    over = np.array([models.score_summary(a, b, top=1)["p_over25"] for a, b in zip(lh, la)])
+    over = np.array([models.score_summary(a, b, top=1, rho=float(r))["p_over25"] for a, b, r in zip(lh, la, rr)])
     return {
         "n": int(ok.sum()),
         "exact_score_hit_rate": float(((top[:, 0] == hg) & (top[:, 1] == ag)).mean()),
@@ -317,9 +349,13 @@ def cmd_predict(args) -> None:
     ep, pp = models.EloParams(**summary["chosen"]["elo"]), models.PoissonParams(**summary["chosen"]["poisson"])
     con = db.connect(DB_PATH)
     df = load_frame(con)
+    rho = float(summary["chosen"].get("rho_next", 0.0))
     elo = models.predict_elo(df, CURRENT, ep)
     poi, lam = models.predict_poisson(df, CURRENT, pp, return_lambdas=True)
-    preds = {ep.version: elo, pp.version: poi, "elo+poisson-mean-v1": (elo + poi) / 2}
+    dc = np.full_like(poi, np.nan)
+    okl = ~np.isnan(lam).any(1)
+    dc[okl] = models.dixon_coles_1x2(lam[okl, 0], lam[okl, 1], rho)
+    preds = {ep.version: elo, pp.version: poi, DC_MODEL: dc, APP_MODEL: (elo + dc) / 2}
     cur = (df["season"] == CURRENT).to_numpy()
     created = now_utc()
     n = 0
@@ -329,7 +365,7 @@ def cmd_predict(args) -> None:
                         [(mid, "pre-match", name, *map(float, row), created) for mid, row in zip(df["match_id"][ok], p[ok])])
         n += int(ok.sum())
     cur_ids = df["match_id"][cur]
-    store_scores(con, list(cur_ids), lam[cur], pp.version, created)
+    store_scores(con, list(cur_ids), lam[cur], pp.version, created, rho)
     con.commit()
     today = dt.date.today().isoformat()
     missing = int(((df["season"] == CURRENT) & df["result"].isna() & (df["kickoff_date"] < today)).sum())
@@ -337,6 +373,12 @@ def cmd_predict(args) -> None:
     if missing:
         print(f"WARNUNG: {missing} vergangene Spiele ohne Ergebnis – Daten veraltet. "
               "Die App blendet Prognosen für offene Spiele aus, bis der Import aktualisiert ist.")
+
+
+def cmd_experiments(args) -> None:
+    from . import experiments
+    experiments.run()
+    print((REPORTS / "experiments_report.md").read_text(encoding="utf-8"))
 
 
 def main(argv=None) -> None:
@@ -347,8 +389,10 @@ def main(argv=None) -> None:
     pi.add_argument("--first", type=int, default=FIRST_SEASON)
     sub.add_parser("evaluate")
     sub.add_parser("predict")
+    sub.add_parser("experiments", help="Phase-2-Vergleich der Verbesserungsideen")
     args = ap.parse_args(argv)
-    {"import": cmd_import, "evaluate": cmd_evaluate, "predict": cmd_predict}[args.cmd](args)
+    {"import": cmd_import, "evaluate": cmd_evaluate, "predict": cmd_predict,
+     "experiments": cmd_experiments}[args.cmd](args)
 
 
 if __name__ == "__main__":
