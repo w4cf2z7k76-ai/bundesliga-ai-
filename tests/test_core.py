@@ -152,3 +152,18 @@ def test_score_summary_consistent_with_1x2():
     p1x2 = models.poisson_1x2(np.array([1.8]), np.array([0.9]), 10)[0]
     assert np.tril(m, -1).sum() == pytest.approx(p1x2[0])   # Heimsiege stimmen mit 1X2 überein
     assert 0 < s["p_over25"] < 1
+
+
+def test_fixtures_do_not_overwrite_existing_odds(tmp_path):
+    con = db.connect(tmp_path / "t.db")
+    teams.seed(con)
+    p = tmp_path / "D1.csv"
+    p.write_text("Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,AvgH,AvgD,AvgA\n"
+                 "D1,12/12/2026,15:30,Dortmund,Augsburg,4,2,H,1.50,4.5,6.0\n")
+    con.execute("INSERT INTO source_files VALUES (1,'football-data','x',NULL,'t','s',?,NULL)", (str(p),))
+    importer.import_football_data(con, p, 1, 2026)
+    f = tmp_path / "fixtures.csv"
+    f.write_text("Div,Date,Time,HomeTeam,AwayTeam,AvgH,AvgD,AvgA\nD1,12/12/2026,15:30,Dortmund,Augsburg,1.70,4.0,5.0\n")
+    con.execute("INSERT INTO source_files VALUES (2,'football-data','f',NULL,'t2','s2',?,NULL)", (str(f),))
+    importer.import_football_data(con, f, 2, 2026, observed_at="2026-12-10T05:00:00+00:00")
+    assert con.execute("SELECT decimal_odds FROM odds_snapshots WHERE selection='H'").fetchone()[0] == 1.50
