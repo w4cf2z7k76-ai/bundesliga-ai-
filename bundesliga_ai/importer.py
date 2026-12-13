@@ -142,8 +142,10 @@ def import_football_data(con, path: Path, source_id: int, start_year: int, obser
             if not book.startswith("Market maximum") and not (0.98 <= overround <= 1.30):
                 issue(con, "warning", "implausible_overround", f"{book} {obs}: Summe 1/q = {overround:.3f}", mid, source_id)
             for sel, v in zip("HDA", vals):
+                # fixtures.csv ergänzt nur fehlende Quoten und überschreibt keine aus der Saisondatei
+                verb = "INSERT OR IGNORE" if observed_at is not None else "INSERT OR REPLACE"
                 con.execute(
-                    "INSERT OR REPLACE INTO odds_snapshots VALUES (?,?,?,?,?,?,?,?)",
+                    f"{verb} INTO odds_snapshots VALUES (?,?,?,?,?,?,?,?)",
                     (mid, book, "1X2", sel, v, obs, observed_at, source_id),
                 )
                 stats["odds"] += 1

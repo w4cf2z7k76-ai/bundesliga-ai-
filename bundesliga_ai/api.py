@@ -70,7 +70,8 @@ def matches(season: str | None = None, matchday: int | None = None, team: str | 
                "oh.decimal_odds AS odds_h, od.decimal_odds AS odds_d, oa.decimal_odds AS odds_a "
                "FROM matches m JOIN teams th ON th.team_id=m.home_id JOIN teams ta ON ta.team_id=m.away_id "
                "LEFT JOIN predictions p ON p.match_id=m.match_id AND p.model_version=? "
-               "LEFT JOIN score_predictions sp ON sp.match_id=m.match_id ")
+               "LEFT JOIN score_predictions sp ON sp.match_id=m.match_id AND sp.model_version="
+               "(SELECT model_version FROM score_predictions ORDER BY created_at DESC LIMIT 1) ")
         for s, al in zip("HDA", ("oh", "od", "oa")):
             sql += (f"LEFT JOIN odds_snapshots {al} ON {al}.match_id=m.match_id AND {al}.bookmaker='Market average' "
                     f"AND {al}.observation='pre-match' AND {al}.selection='{s}' ")
@@ -137,7 +138,7 @@ def analysis(match_id: str):
                           "FROM match_observations o JOIN source_files s USING(source_id) WHERE match_id=?", match_id)
         issues = rows(c, "SELECT severity, kind, detail FROM data_issues WHERE match_id=?", match_id)
         score = rows(c, "SELECT model_version, lambda_home, lambda_away, top_scores, p_over25 FROM score_predictions "
-                        "WHERE match_id=?", match_id)
+                        "WHERE match_id=? ORDER BY created_at DESC LIMIT 1", match_id)
         for sc in score:
             sc["top_scores"] = json.loads(sc["top_scores"])
         score = score[0] if score else None
