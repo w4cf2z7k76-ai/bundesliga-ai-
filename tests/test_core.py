@@ -123,3 +123,20 @@ def test_database_acceptance():
                        "WHERE season < '2026' GROUP BY season").fetchall()
     assert rows and all(n == 306 and fin == 306 for _, n, fin in rows)
     assert con.execute("SELECT COUNT(*) FROM data_issues WHERE kind='score_conflict'").fetchone()[0] == 0
+
+
+def test_fixtures_add_odds_only_for_known_matches(tmp_path):
+    con = db.connect(tmp_path / "t.db")
+    teams.seed(con)
+    con.execute("INSERT INTO source_files VALUES (1,'openfootball','x',NULL,'t','s','p',NULL)")
+    con.execute("INSERT INTO matches VALUES ('BL1-2026-bayern-leipzig','2026/27',5,'2026-10-10',NULL,'bayern','leipzig',NULL,NULL,NULL,'scheduled',1)")
+    p = tmp_path / "fixtures.csv"
+    p.write_text("Div,Date,Time,HomeTeam,AwayTeam,AvgH,AvgD,AvgA\n"
+                 "D1,10/10/2026,15:30,Bayern Munich,RB Leipzig,1.40,5.0,7.0\n"
+                 "D1,11/10/2026,15:30,Dortmund,Mainz,1.50,4.5,6.0\n"
+                 "E0,10/10/2026,15:00,Arsenal,Chelsea,2.0,3.4,3.8\n")
+    con.execute("INSERT INTO source_files VALUES (2,'football-data','f',NULL,'2026-10-08T10:00:00+00:00','s2',?,NULL)", (str(p),))
+    st = importer.import_football_data(con, p, 2, 2026, observed_at="2026-10-08T10:00:00+00:00")
+    assert st["matches"] == 0 and st["odds"] == 3
+    assert con.execute("SELECT DISTINCT observed_at FROM odds_snapshots").fetchall() == [("2026-10-08T10:00:00+00:00",)]
+    assert con.execute("SELECT COUNT(*) FROM matches").fetchone()[0] == 1   # unbekanntes Spiel wird nicht angelegt
