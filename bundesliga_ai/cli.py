@@ -40,10 +40,13 @@ def cmd_import(args) -> None:
     teams.seed(con)
     log = []
     for y in range(args.first, CURRENT + 1):
-        steps = [(sources.football_data_spec(y), importer.import_football_data),
-                 (sources.openfootball_spec(y), importer.import_openfootball)]
+        steps = [(sources.football_data_spec(y), importer.import_football_data)]
         if y == CURRENT:
+            # laufende Saison: OpenLigaDB (aktuell gepflegt) vor openfootball, danach Quoten kommender Spiele
             steps.append((sources.openligadb_spec(y), importer.import_openligadb))
+        steps.append((sources.openfootball_spec(y), importer.import_openfootball))
+        if y == CURRENT:
+            steps.append((sources.football_data_fixtures_spec(), "fixtures"))
         for spec, fn in steps:
             try:
                 sid = sources.fetch(con, spec, RAW_DIR, offline=args.offline)
@@ -51,8 +54,11 @@ def cmd_import(args) -> None:
                 importer.issue(con, "warning" if y == CURRENT else "error", "source_unavailable", f"{spec.key}: {e}")
                 log.append((y, spec.source, None, "nicht verfügbar"))
                 continue
-            path = con.execute("SELECT raw_path FROM source_files WHERE source_id=?", (sid,)).fetchone()[0]
-            stats = fn(con, Path(path), sid, y)
+            path, fetched = con.execute("SELECT raw_path, fetched_at FROM source_files WHERE source_id=?", (sid,)).fetchone()
+            if fn == "fixtures":
+                stats = importer.import_football_data(con, Path(path), sid, y, observed_at=fetched)
+            else:
+                stats = fn(con, Path(path), sid, y)
             log.append((y, spec.source, sid, stats))
             print(f"{sources.season_label(y)} {spec.source:14s} {stats}")
         con.commit()

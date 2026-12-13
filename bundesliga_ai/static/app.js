@@ -25,9 +25,19 @@ const fmtKick = m => {
 };
 const fmtUtc = s => s ? new Date(s).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) : "–";
 
+// Statischer Modus (GitHub Pages): API-Pfade auf vorab exportierte JSON-Dateien abbilden
+function staticPath(path) {
+  const [p, qs] = path.split("?");
+  const q = new URLSearchParams(qs || "");
+  if (p === "/api/matches") return `data/matches/${(q.get("season") || "").replace("/", "-")}.json`;
+  const m = p.match(/^\/api\/matches\/(.+)\/analysis$/);
+  if (m) return `data/analysis/${m[1]}.json`;
+  return `data/${p.replace("/api/", "")}.json`;
+}
+
 async function api(path) {
-  const r = await fetch(path);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  const r = await fetch(window.STATIC_MODE ? staticPath(path) : path, { cache: "no-cache" });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || (r.status === 404 ? "Nicht gefunden" : r.statusText));
   return r.json();
 }
 
@@ -215,6 +225,7 @@ async function viewStatus() {
   $app.innerHTML = `
     <h1>Systemstatus</h1>
     ${f.stale ? staleBanner(f) : `<div class="card">Daten aktuell: letztes Ergebnis ${esc(f.last_result_date)}.</div>`}
+    ${s.exported_at ? `<div class="card small">Letzte automatische Aktualisierung: <b>${fmtUtc(s.exported_at)}</b></div>` : ""}
     <div class="card small">Datenbank: ${s.counts.matches} Spiele, ${s.counts.odds} Quoten, ${s.counts.predictions} Prognosen ·
       ${(s.database.size_bytes / 1e6).toFixed(1)} MB · geändert ${fmtUtc(s.database.modified_utc)}</div>
     <h2>Datenprobleme</h2>

@@ -51,6 +51,12 @@ def football_data_spec(start_year: int) -> SourceSpec:
     )
 
 
+def football_data_fixtures_spec() -> SourceSpec:
+    """Kommende Spiele aller Ligen mit aktuellen Vorab-Quoten (wird laufend aktualisiert)."""
+    return SourceSpec(source="football-data", key="fixtures",
+                      official_url="https://www.football-data.co.uk/fixtures.csv")
+
+
 def openfootball_spec(start_year: int) -> SourceSpec:
     folder = f"{start_year}-{(start_year + 1) % 100:02d}"
     url = f"https://raw.githubusercontent.com/openfootball/football.json/master/{folder}/de.1.json"

@@ -20,7 +20,21 @@ uvicorn bundesliga_ai.api:app --host 0.0.0.0 --port 8000   # Web-App starten
 Die Datenbank und die Rohdaten liegen nicht im Repository (`data/` ist ignoriert);
 der erste `import` erzeugt sie in etwa 30 Sekunden.
 
-## Web-App (PC und iPhone)
+## iPhone-App ohne PC (GitHub Pages)
+
+Der Workflow `.github/workflows/pages.yml` lädt zweimal täglich die aktuellen Daten
+(offizielle Quellen Football-Data und OpenLigaDB), wertet die Modelle aus, erstellt die
+Prognosen und veröffentlicht die App als statische Seite:
+
+**https://w4cf2z7k76-ai.github.io/bundesliga-ai-/**
+
+Am iPhone in Safari öffnen → *Teilen* → *Zum Home-Bildschirm*. Manuell aktualisieren:
+GitHub → *Actions* → *Daten aktualisieren und App veröffentlichen* → *Run workflow*.
+Einmalig nötig: *Settings → Pages → Source: GitHub Actions*.
+
+Hinweis: Die Seite ist öffentlich erreichbar (wie das Repository). Die Datenbank wird nicht veröffentlicht.
+
+## Web-App lokal (optional)
 
 Nach dem Start `http://localhost:8000` im Browser öffnen. Am iPhone im selben WLAN
 `http://<IP-Adresse-des-PCs>:8000` aufrufen (die IP zeigt z. B. `ipconfig` / `ifconfig`)
@@ -53,6 +67,7 @@ Ergebnisse: `reports/import_report.md`, `reports/evaluation_report.md`,
 | `bundesliga_ai/db.py` | SQLite-Schema (teams, matches, odds_snapshots, predictions, evaluation_runs, …) |
 | `bundesliga_ai/models.py` | Liga-Baseline, Elo (+ geordnetes Logit), Poisson (zeitgewichtet), Marktquoten normiert |
 | `bundesliga_ai/api.py`, `static/` | FastAPI-Backend und Web-Oberfläche |
+| `bundesliga_ai/export_static.py` | Statischer Export der App für GitHub Pages |
 | `bundesliga_ai/evaluate.py` | Log Loss, Brier, RPS, Accuracy, Kalibrierung, Bootstrap über Spielwochen |
 
 ## Datenquellen und Stand

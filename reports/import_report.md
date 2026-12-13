@@ -1,6 +1,6 @@
 # Importbericht
 
-Erstellt: 2026-12-13T12:35:25+00:00 (UTC)
+Erstellt: 2026-12-13T13:56:30+00:00 (UTC)
 
 ## Quellen
 
@@ -48,12 +48,13 @@ Erstellt: 2026-12-13T12:35:25+00:00 (UTC)
 
 | Schwere | Art | Anzahl |
 |---|---|---|
-| warning | source_unavailable | 2 |
+| warning | source_unavailable | 3 |
 
 Details (max. 40):
 
-- **warning** source_unavailable : D1_2627: Keine archivierte Datei für D1_2627 in /home/user/bundesliga-ai/data/raw/football-data
-- **warning** source_unavailable : bl1_2026: Keine archivierte Datei für bl1_2026 in /home/user/bundesliga-ai/data/raw/openligadb
+- **warning** source_unavailable : D1_2627: D1_2627 nicht abrufbar:
+- **warning** source_unavailable : bl1_2026: bl1_2026 nicht abrufbar:
+- **warning** source_unavailable : fixtures: fixtures nicht abrufbar:
 
 ## Laufende Saison 2026/27
 

@@ -1,0 +1,58 @@
+name: Daten aktualisieren und App veröffentlichen
+
+on:
+  schedule:
+    - cron: "0 5 * * *"     # täglich 06:00 Uhr (MEZ)
+    - cron: "30 22 * * *"   # täglich 23:30 Uhr (MEZ), nach den Abendspielen
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Daten laden (Football-Data, OpenLigaDB, openfootball)
+        run: python -m bundesliga_ai.cli import
+      - name: Modelle auswerten
+        run: python -m bundesliga_ai.cli evaluate > /dev/null
+      - name: Prognosen laufende Saison
+        run: python -m bundesliga_ai.cli predict
+      - name: Tests
+        run: python -m pytest -q
+      - name: Statische App exportieren
+        run: python -m bundesliga_ai.export_static --out site
+      - name: Berichte mitliefern
+        run: cp -r reports site/reports
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

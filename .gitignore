@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 # Rohdaten und Datenbank werden per 'cli import' erzeugt
 data/
+site/

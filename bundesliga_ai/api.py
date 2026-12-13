@@ -37,14 +37,17 @@ def rows(c, sql, *args) -> list[dict]:
 
 
 def freshness(c, today: dt.date | None = None) -> dict:
-    """Daten gelten als veraltet, wenn ein vergangenes Spiel der laufenden Saison kein Ergebnis hat."""
+    """Daten gelten als veraltet, wenn mehr als zwei vergangene Spiele der laufenden Saison kein Ergebnis haben.
+
+    Bis zu zwei werden toleriert (z. B. abgesagte Spiele, die noch keinen neuen Termin haben).
+    """
     today = today or dt.date.today()
     season = c.execute("SELECT MAX(season) FROM matches").fetchone()[0]
     last = c.execute("SELECT MAX(kickoff_date) FROM matches WHERE season=? AND status='finished'", (season,)).fetchone()[0]
     missing = c.execute("SELECT COUNT(*) FROM matches WHERE season=? AND status='scheduled' AND kickoff_date < ?",
                         (season, today.isoformat())).fetchone()[0]
     return {"season": season, "last_result_date": last, "past_matches_without_result": missing,
-            "stale": missing > 0, "checked_on": today.isoformat()}
+            "stale": missing > 2, "checked_on": today.isoformat()}
 
 
 # ------------------------------------------------------------------- Spiele
