@@ -3,6 +3,7 @@
     python -m bundesliga_ai.cli import            # Daten laden, archivieren, Datenbank neu aufbauen
     python -m bundesliga_ai.cli import --offline  # nur aus dem Rohdatenarchiv neu aufbauen
     python -m bundesliga_ai.cli evaluate          # Modelle walk-forward trainieren und testen
+    python -m bundesliga_ai.cli predict           # Prognosen für die laufende Saison
 """
 from __future__ import annotations
 
@@ -206,7 +207,12 @@ def cmd_evaluate(args) -> None:
 
     report = eval_report(results, boot, per_season, calib, elo_grid, poi_grid, elo_best, poi_best, dv, created)
     (REPORTS / "evaluation_report.md").write_text(report, encoding="utf-8")
+    (REPORTS / "calibration.json").write_text(json.dumps(
+        {n: t.assign(bin=t["bin"].astype(str)).to_dict("records") for n, t in calib.items()}, indent=2), encoding="utf-8")
     summary = {"created": created, "data_version": dv,
+               "chosen": {"elo": vars(elo_best), "poisson": vars(poi_best),
+                          "elo_version": elo_best.version, "poisson_version": poi_best.version},
+               "per_season_test_log_loss": {str(k): v for k, v in per_season.items()},
                "splits": {k: {"n": int(v["mask"].sum()), "rows": v["rows"]} for k, v in results.items()},
                "bootstrap_vs_market_test": boot}
     (REPORTS / "evaluation_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -250,6 +256,32 @@ def eval_report(results, boot, per_season, calib, elo_grid, poi_grid, elo_best, 
     return "\n".join(L) + "\n"
 
 
+def cmd_predict(args) -> None:
+    """Prognosen für die laufende Saison mit den auf der Validierung gewählten Parametern."""
+    summary = json.loads((REPORTS / "evaluation_summary.json").read_text(encoding="utf-8"))
+    ep, pp = models.EloParams(**summary["chosen"]["elo"]), models.PoissonParams(**summary["chosen"]["poisson"])
+    con = db.connect(DB_PATH)
+    df = load_frame(con)
+    elo = models.predict_elo(df, CURRENT, ep)
+    poi = models.predict_poisson(df, CURRENT, pp)
+    preds = {ep.version: elo, pp.version: poi, "elo+poisson-mean-v1": (elo + poi) / 2}
+    cur = (df["season"] == CURRENT).to_numpy()
+    created = now_utc()
+    n = 0
+    for name, p in preds.items():
+        ok = cur & ~np.isnan(p).any(1)
+        con.executemany("INSERT OR REPLACE INTO predictions VALUES (?,?,?,?,?,?,?)",
+                        [(mid, "pre-match", name, *map(float, row), created) for mid, row in zip(df["match_id"][ok], p[ok])])
+        n += int(ok.sum())
+    con.commit()
+    today = dt.date.today().isoformat()
+    missing = int(((df["season"] == CURRENT) & df["result"].isna() & (df["kickoff_date"] < today)).sum())
+    print(f"{n} Prognosen für {sources.season_label(CURRENT)} gespeichert.")
+    if missing:
+        print(f"WARNUNG: {missing} vergangene Spiele ohne Ergebnis – Daten veraltet. "
+              "Die App blendet Prognosen für offene Spiele aus, bis der Import aktualisiert ist.")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="bundesliga_ai")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -257,8 +289,9 @@ def main(argv=None) -> None:
     pi.add_argument("--offline", action="store_true", help="nur archivierte Rohdaten verwenden")
     pi.add_argument("--first", type=int, default=FIRST_SEASON)
     sub.add_parser("evaluate")
+    sub.add_parser("predict")
     args = ap.parse_args(argv)
-    {"import": cmd_import, "evaluate": cmd_evaluate}[args.cmd](args)
+    {"import": cmd_import, "evaluate": cmd_evaluate, "predict": cmd_predict}[args.cmd](args)
 
 
 if __name__ == "__main__":

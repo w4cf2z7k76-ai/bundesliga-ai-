@@ -1,6 +1,6 @@
 # Auswertung Basismodelle
 
-Erstellt: 2026-12-13T12:36:19+00:00 (UTC) · Datenstand: `8a72f5fc8b45`
+Erstellt: 2026-12-13T13:45:43+00:00 (UTC) · Datenstand: `8a72f5fc8b45`
 
 Zeitliche Aufteilung: Training 2016/17–2018/19, Validierung 2019/20–2022/23, gesperrter Test 2023/24–2025/26. Parameter wurden nur auf der Validierung gewählt.
 
