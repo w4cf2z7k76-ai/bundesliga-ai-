@@ -60,7 +60,7 @@ def seasons():
 
 @app.get("/api/matches")
 def matches(season: str | None = None, matchday: int | None = None, team: str | None = None,
-            model: str = Query("elo+poisson-mean-v1", description="Modellversion für die Prognosespalte")):
+            model: str = Query("elo+dc-mean-v2", description="Modellversion für die Prognosespalte")):
     with con() as c:
         season = season or c.execute("SELECT MAX(season) FROM matches").fetchone()[0]
         sql = ("SELECT m.match_id, m.season, m.matchday, m.kickoff_date, m.kickoff_utc, m.home_id, th.name AS home, "
@@ -173,6 +173,13 @@ def evaluation():
     out = json.loads(f.read_text(encoding="utf-8"))
     calib = REPORTS / "calibration.json"
     out["calibration"] = json.loads(calib.read_text(encoding="utf-8")) if calib.exists() else {}
+    exp = REPORTS / "experiments_summary.json"
+    if exp.exists():
+        e = json.loads(exp.read_text(encoding="utf-8"))
+        out["experiments"] = {"n": e["n"], "rows": [
+            {"name": n, "val": r["validation"]["log_loss"], "test": r["test"]["log_loss"],
+             "baseline": r.get("baseline"), "verdict": r.get("verdict", "Referenz"),
+             "d_test": r["test"].get("vs_base")} for n, r in e["results"].items()]}
     return out
 
 

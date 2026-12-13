@@ -47,7 +47,7 @@ def export(out: Path) -> dict:
     dump(data / "seasons.json", seasons)
     n_analysis = 0
     for s in seasons:
-        m = api.matches(season=s["season"], matchday=None, team=None, model="elo+poisson-mean-v1")
+        m = api.matches(season=s["season"], matchday=None, team=None, model="elo+dc-mean-v2")
         dump(data / "matches" / f"{slug(s['season'])}.json", m)
         for row in m["matches"]:
             dump(data / "analysis" / f"{row['match_id']}.json", api.analysis(row["match_id"]))

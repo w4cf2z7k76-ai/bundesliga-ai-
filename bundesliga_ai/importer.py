@@ -48,8 +48,8 @@ def issue(con, severity: str, kind: str, detail: str, match_id: str | None = Non
     )
 
 
-def make_match_id(start_year: int, home: str, away: str) -> str:
-    return f"BL1-{start_year}-{home}-{away}"
+def make_match_id(start_year: int, home: str, away: str, league: str = "BL1") -> str:
+    return f"{league}-{start_year}-{home}-{away}"
 
 
 def _result(hg, ag):
@@ -75,6 +75,13 @@ def _to_utc(day: dt.date, hhmm: str | None, tz: ZoneInfo) -> str | None:
     return local.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def _int(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
 def _float(v):
     try:
         f = float(v)
@@ -84,26 +91,30 @@ def _float(v):
 
 
 # ---------------------------------------------------------------- Football-Data
-def import_football_data(con, path: Path, source_id: int, start_year: int, observed_at: str | None = None) -> dict:
-    """observed_at: Abrufzeitpunkt, wenn bekannt (fixtures.csv) – sonst NULL."""
+def import_football_data(con, path: Path, source_id: int, start_year: int, observed_at: str | None = None,
+                         div: str = "D1") -> dict:
+    """observed_at: Abrufzeitpunkt, wenn bekannt (fixtures.csv) – sonst NULL. div: D1 oder D2."""
+    league = {"D1": "BL1", "D2": "BL2"}[div]
+    table = "matches" if div == "D1" else "matches_bl2"
     text = Path(path).read_bytes().decode("utf-8-sig", errors="replace")
     rows = [r for r in csv.DictReader(io.StringIO(text))
-            if (r.get("HomeTeam") or "").strip() and (r.get("Div") or "D1").strip() == "D1"]
+            if (r.get("HomeTeam") or "").strip() and (r.get("Div") or div).strip() == div]
     season = season_label(start_year)
     stats = {"matches": 0, "odds": 0, "invalid_odds": 0}
     for r in rows:
         try:
-            home, away = teams.team_id(r["HomeTeam"]), teams.team_id(r["AwayTeam"])
+            strict = div == "D1"
+            home, away = teams.ensure_team(con, r["HomeTeam"], strict), teams.ensure_team(con, r["AwayTeam"], strict)
         except teams.UnknownTeam as e:
             issue(con, "error", "unknown_team", str(e), source_id=source_id)
             continue
-        mid = make_match_id(start_year, home, away)
+        mid = make_match_id(start_year, home, away, league)
         day = _parse_fd_date(r["Date"])
         hg, ag = (int(r["FTHG"]), int(r["FTAG"])) if r.get("FTHG", "").strip() else (None, None)
         res = _result(hg, ag)
         if res and r.get("FTR") and r["FTR"].strip() != res:
             issue(con, "error", "result_mismatch", f"FTR={r['FTR']} aber Tore {hg}:{ag}", mid, source_id)
-        exists = con.execute("SELECT 1 FROM matches WHERE match_id=?", (mid,)).fetchone()
+        exists = con.execute(f"SELECT 1 FROM {table} WHERE match_id=?", (mid,)).fetchone()
         if observed_at is not None:
             # fixtures.csv: nur Quoten zu einem bereits bekannten Spiel ergänzen
             if not exists:
@@ -114,16 +125,23 @@ def import_football_data(con, path: Path, source_id: int, start_year: int, obser
             continue
         else:
             con.execute(
-                "INSERT INTO matches(match_id,season,matchday,kickoff_date,kickoff_utc,home_id,away_id,home_goals,away_goals,result,status,primary_source_id)"
+                f"INSERT INTO {table}(match_id,season,matchday,kickoff_date,kickoff_utc,home_id,away_id,home_goals,away_goals,result,status,primary_source_id)"
                 " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (mid, season, None, day.isoformat(), _to_utc(day, r.get("Time"), UK), home, away, hg, ag, res,
                  "finished" if res else "scheduled", source_id),
             )
-            con.execute(
-                "INSERT OR REPLACE INTO match_observations VALUES (?,?,?,?,?)",
-                (mid, source_id, hg, ag, f"{day.isoformat()} {r.get('Time') or ''} (UK)".strip()),
-            )
+            if res:
+                stats_vals = [_int(r.get(k)) for k in ("HS", "AS", "HST", "AST", "HC", "AC")]
+                if any(v is not None for v in stats_vals):
+                    con.execute("INSERT OR REPLACE INTO match_stats VALUES (?,?,?,?,?,?,?,?)", (mid, *stats_vals, source_id))
+            if div == "D1":
+                con.execute(
+                    "INSERT OR REPLACE INTO match_observations VALUES (?,?,?,?,?)",
+                    (mid, source_id, hg, ag, f"{day.isoformat()} {r.get('Time') or ''} (UK)".strip()),
+                )
             stats["matches"] += 1
+            if div == "D2":
+                continue  # keine Quoten der 2. Liga speichern
         for book, obs, prefixes in ODDS_COLUMNS:
             for pre in prefixes:
                 cols = [f"{pre}{s}" for s in "HDA"]

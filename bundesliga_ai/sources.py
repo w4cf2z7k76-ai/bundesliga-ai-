@@ -37,16 +37,16 @@ def season_label(start_year: int) -> str:
     return f"{start_year}/{(start_year + 1) % 100:02d}"
 
 
-def football_data_spec(start_year: int) -> SourceSpec:
+def football_data_spec(start_year: int, div: str = "D1") -> SourceSpec:
     code = season_code(start_year)
     return SourceSpec(
         source="football-data",
-        key=f"D1_{code}",
-        official_url=f"https://www.football-data.co.uk/mmz4281/{code}/D1.csv",
+        key=f"{div}_{code}",
+        official_url=f"https://www.football-data.co.uk/mmz4281/{code}/{div}.csv",
         mirrors=(
             # Öffentlicher GitHub-Spiegel unveränderter Football-Data-Dateien (ab 2016/17).
             # Wird nur genutzt, wenn football-data.co.uk nicht erreichbar ist.
-            f"https://raw.githubusercontent.com/Mentat-Uran/ScoutFootball_for_World_Cup/main/data/raw/football_data/{code}/D1.csv",
+            f"https://raw.githubusercontent.com/Mentat-Uran/ScoutFootball_for_World_Cup/main/data/raw/football_data/{code}/{div}.csv",
         ),
     )
 

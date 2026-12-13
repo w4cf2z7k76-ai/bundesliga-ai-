@@ -92,3 +92,20 @@ Ergebnisse: `reports/import_report.md`, `reports/evaluation_report.md`,
 - SQLite über die Standardbibliothek statt SQLAlchemy (weniger Abhängigkeiten; Schema identisch).
 - Football-Data nennt keinen exakten Erhebungszeitpunkt der Vorab-Quoten
   (laut Quelle i. d. R. Freitag/Dienstag vor dem Spieltag); `observed_at` bleibt daher leer.
+
+## Phase 2: Verbesserungsversuche
+
+`python -m bundesliga_ai.cli experiments` testet fünf Ideen einzeln gegen das bisherige Modell
+(Parameter nur auf der Validierung gewählt, dann einmal im gesperrten Test geprüft).
+Ergebnis in `reports/experiments_report.md` und in der App unter *Modell-Labor*.
+
+| Idee | Ergebnis |
+|---|---|
+| 1 Torschüsse aufs Tor in der Poisson-Zielgröße („xG light“) | kein messbarer Gewinn |
+| 2 Aufsteiger über 2.-Liga-Daten (Elo-Bonus bzw. gemeinsames Poisson) | kein Gewinn |
+| 3 Dixon-Coles statt Poisson | besser – übernommen |
+| 4 Elo mit Tordifferenz und eigenem Heimvorteil je Team | besser – übernommen |
+| 5 Gelernte Kombination (Elo, Poisson, Schüsse, Form, Ruhetage) | Test besser, Validierung schlechter – nicht übernommen |
+
+Das App-Modell ist seitdem `elo+dc-mean-v2` (Mittel aus Elo v2 und Dixon-Coles). Die 2. Bundesliga
+wird nur als Trainingsdaten geladen (Tabelle `matches_bl2`), nie bewertet.

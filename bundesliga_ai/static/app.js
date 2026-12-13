@@ -1,13 +1,15 @@
 "use strict";
 const $app = document.getElementById("app");
 const $tip = document.getElementById("tip");
-const DEFAULT_MODEL = "elo+poisson-mean-v1";
+const DEFAULT_MODEL = "elo+dc-mean-v2";
 const OUT = [["p_home", "1 · Heimsieg", "s1"], ["p_draw", "X · Remis", "s2"], ["p_away", "2 · Auswärtssieg", "s3"]];
 
 function label(v) {
   if (!v) return "–";
   if (v.startsWith("league-baseline")) return "Liga-Durchschnitt";
+  if (v.startsWith("elo+dc")) return "Elo + Dixon-Coles";
   if (v.startsWith("elo+poisson")) return "Elo + Poisson";
+  if (v.startsWith("dixon-coles")) return "Dixon-Coles";
   if (v.startsWith("elo-")) return "Elo";
   if (v.startsWith("poisson-")) return "Poisson";
   if (v === "market-avg-prematch") return "Markt Ø vorab";
@@ -105,7 +107,7 @@ async function viewDashboard(q) {
       <button id="next" ${md >= days[days.length - 1] ? "disabled" : ""}>›</button>
     </div>
     ${legend()}
-    <p class="small muted">Modell: Elo + Poisson (Mittelwert, ${esc(DEFAULT_MODEL)}). Markt: Durchschnittsquote vor dem Spiel, proportional normiert. Keine Tipico-Quoten.</p>
+    <p class="small muted">Modell: Elo + Dixon-Coles (Mittelwert, ${esc(DEFAULT_MODEL)}). Markt: Durchschnittsquote vor dem Spiel, proportional normiert. Keine Tipico-Quoten.</p>
     ${list.map(m => `
       <a class="card match" href="#/spiel/${encodeURIComponent(m.match_id)}">
         <div class="meta"><span>${fmtKick(m)}</span><span>${m.status === "finished" ? "beendet" : "geplant"}</span></div>
@@ -148,7 +150,7 @@ async function viewMatch(id) {
       <tbody>${OUT.map(([k, n], i) => `<tr><td>${n}</td><td>${avg ? num(avg["HDA"[i]]) : "–"}</td>
         <td>${avg?.normalized ? pct(avg.normalized[k], 1) : "–"}</td><td>${main ? pct(main[k], 1) : "–"}</td></tr>`).join("")}</tbody>
     </table>
-    <p class="small muted">Quote Ø = Durchschnittsquote vorab, Markt = normiert. Modell = Elo + Poisson (${esc(DEFAULT_MODEL)}). Normierung entfernt den Overround rechnerisch${avg?.normalized ? ` (hier ${pct(avg.normalized.overround, 1)})` : ""}, liefert aber keine gesicherten wahren Wahrscheinlichkeiten.</p></div>
+    <p class="small muted">Quote Ø = Durchschnittsquote vorab, Markt = normiert. Modell = Elo + Dixon-Coles (${esc(DEFAULT_MODEL)}). Normierung entfernt den Overround rechnerisch${avg?.normalized ? ` (hier ${pct(avg.normalized.overround, 1)})` : ""}, liefert aber keine gesicherten wahren Wahrscheinlichkeiten.</p></div>
 
     ${a.score ? `<h2>Tor-Prognose</h2>
     <div class="card">
@@ -157,7 +159,7 @@ async function viewMatch(id) {
         <div><div class="small muted">${esc(m.away)}</div><div class="xgnum">${num(a.score.lambda_away, 2)}</div></div></div>
       <div class="tablewrap"><table><thead><tr><th>Ergebnis</th><th>Wahrscheinlichkeit</th></tr></thead><tbody>
         ${a.score.top_scores.map(([h, g, p]) => `<tr><td>${h}:${g}</td><td>${pct(p, 1)}</td></tr>`).join("")}</tbody></table></div>
-      <p class="small muted">Mehr als 2,5 Tore: <b>${pct(a.score.p_over25)}</b>. Aus dem Poisson-Modell. Auch das wahrscheinlichste
+      <p class="small muted">Mehr als 2,5 Tore: <b>${pct(a.score.p_over25)}</b>. Aus dem Dixon-Coles-Modell. Auch das wahrscheinlichste
         Ergebnis tritt nur selten genau so ein. Im Test traf es in etwa jedem zehnten Spiel.</p>
     </div>` : ""}
 
@@ -245,13 +247,21 @@ async function viewLabor() {
     <div class="card tablewrap"><table><thead><tr><th>Modell</th>${seasons.map(s => `<th>${s}/${String((+s + 1) % 100).padStart(2, "0")}</th>`).join("")}</tr></thead><tbody>
       ${models.map(n => `<tr>${nameCell(n)}${seasons.map(s => `<td>${num(e.per_season_test_log_loss[s][n], 4)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
     ${e.score_test ? `<h2>Tor-Prognose im Test</h2>
-    <div class="card tablewrap"><table><thead><tr><th>Kennzahl</th><th>Poisson</th><th>Vergleich</th></tr></thead><tbody>
+    <div class="card tablewrap"><table><thead><tr><th>Kennzahl</th><th>Dixon-Coles</th><th>Vergleich</th></tr></thead><tbody>
       <tr><td>Exaktes Ergebnis getroffen</td><td>${pct(e.score_test.exact_score_hit_rate, 1)}</td><td>${pct(e.score_test.exact_score_hit_rate_baseline, 1)} (immer ${esc(e.score_test.baseline_score)})</td></tr>
       <tr><td>Abweichung Tore je Team</td><td>${num(e.score_test.goals_mae, 2)}</td><td>${num(e.score_test.goals_mae_baseline, 2)} (Ligamittel)</td></tr>
       <tr><td>Über 2,5 Tore (vorhergesagt / echt)</td><td>${pct(e.score_test.over25_predicted, 1)}</td><td>${pct(e.score_test.over25_observed, 1)}</td></tr>
     </tbody></table><p class="small muted">Exakte Ergebnisse sind kaum vorhersagbar. Die erwarteten Tore liegen näher an der Wirklichkeit als der Ligadurchschnitt.</p></div>` : ""}
+    ${e.experiments ? `<h2>Verbesserungsversuche</h2>
+    <div class="card tablewrap"><table><thead><tr><th>Idee</th><th>Ergebnis</th><th>Δ Test</th><th class="opt">Val</th><th class="opt">Test</th></tr></thead><tbody>
+      ${e.experiments.rows.filter(r => r.baseline).map(r => `<tr class="${r.verdict === "besser" ? "best" : ""}"><td><div>${esc(r.name)}</div>
+        <div class="small muted">vs. ${esc(r.baseline)}</div></td><td>${r.verdict === "besser" ? "✓ besser" : "✗ kein Gewinn"}</td>
+        <td>${r.d_test[0] > 0 ? "+" : ""}${num(r.d_test[0], 4)}<div class="small muted">${num(r.d_test[1], 3)} bis ${num(r.d_test[2], 3)}</div></td>
+        <td class="opt">${num(r.val, 4)}</td><td class="opt">${num(r.test, 4)}</td></tr>`).join("")}</tbody></table>
+      <p class="small muted">Log Loss, kleiner ist besser. Δ negativ = besser als das Gegenstück. Übernommen wird nur, was auf der
+        Validierung (mind. 0,0005) und im gesperrten Test besser ist. Gemeinsame Spiele: Validierung ${e.experiments.n.validation}, Test ${e.experiments.n.test}.</p></div>` : ""}
     <h2>Validierung (${e.splits.validation.n} Spiele)</h2>${metricsTable(e.splits.validation.rows)}
-    <p class="small muted">Gewählte Parameter: ${esc(e.chosen?.elo_version)}, ${esc(e.chosen?.poisson_version)}. Ein komplexeres Modell wird nur übernommen,
+    <p class="small muted">Gewählte Parameter: ${esc(e.chosen?.elo_version)}, ${esc(e.chosen?.poisson_version)}, Dixon-Coles ρ = ${num(e.chosen?.rho_next, 3)}. Ein komplexeres Modell wird nur übernommen,
       wenn es im unabhängigen Test robust besser ist.</p>`;
 }
 
