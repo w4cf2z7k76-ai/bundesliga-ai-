@@ -16,6 +16,19 @@ function label(v) {
   return v;
 }
 const nameCell = v => `<td><div>${esc(label(v))}</div><div class="small muted ver">${esc(v)}</div></td>`;
+// Neutrale Initialen statt Vereinslogos
+function initials(name) {
+  const skip = /^(fc|sc|sv|vfb|vfl|tsg|bayer|1\.|fsv|rb|borussia|spvgg|dsc|04|05|07|96|98|1846|1899|1910)$/i;
+  const words = name.split(/\s+/).filter(w => !skip.test(w));
+  const w = words.length ? words : name.split(/\s+/);
+  return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 3)).toUpperCase();
+}
+const badge = name => `<span class="badge" aria-hidden="true">${esc(initials(name))}</span>`;
+function favorite(p) {
+  if (!p || p.p_home == null) return "";
+  const i = [p.p_home, p.p_draw, p.p_away].indexOf(Math.max(p.p_home, p.p_draw, p.p_away));
+  return `<div class="fav">Favorit laut Modell: <b>${OUT[i][1]}</b> · ${pct([p.p_home, p.p_draw, p.p_away][i])}</div>`;
+}
 const pct = (x, d = 0) => x == null ? "–" : (x * 100).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d }) + " %";
 const num = (x, d = 2) => x == null ? "–" : Number(x).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -90,13 +103,14 @@ async function viewDashboard(q) {
     ${list.map(m => `
       <a class="card match" href="#/spiel/${encodeURIComponent(m.match_id)}">
         <div class="meta"><span>${fmtKick(m)}</span><span>${m.status === "finished" ? "beendet" : "geplant"}</span></div>
-        <div class="mrow"><span class="home">${esc(m.home)}</span>
+        <div class="mrow"><span class="home team"><span>${esc(m.home)}</span>${badge(m.home)}</span>
           <span class="score">${m.status === "finished" ? `${m.home_goals}:${m.away_goals}` : "–:–"}</span>
-          <span class="away">${esc(m.away)}</span></div>
+          <span class="away team">${badge(m.away)}<span>${esc(m.away)}</span></span></div>
         <div class="bars">
           ${hidePred(m) ? `<span class="lbl">Modell</span><span class="na">deaktiviert (Daten veraltet)</span>` : stack(m.p_home != null ? m : null, "Modell")}
           ${stack(m.market, "Markt")}
         </div>
+        ${hidePred(m) ? "" : favorite(m)}
       </a>`).join("") || `<p class="muted">Keine Spiele.</p>`}`;
   const go = (s, d) => location.hash = `#/?saison=${encodeURIComponent(s)}${d ? "&spieltag=" + d : ""}`;
   document.getElementById("season").onchange = e => go(e.target.value);
@@ -238,6 +252,17 @@ async function viewStatus() {
         <td><code>${esc(x.sha256.slice(0, 12))}</code></td><td>${x.note ? '<span class="pill">Spiegel</span>' : "direkt"}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
+
+// ------------------------------------------------------------ Design-Wahl
+const THEME_BAR = { klar: "#ffffff", stadion: "#0f2a1c", neon: "#0a0d1f" };
+function setDesign(d) {
+  document.documentElement.dataset.design = d;
+  localStorage.setItem("design", d);
+  document.querySelectorAll("[data-design-pick]").forEach(b => b.classList.toggle("on", b.dataset.designPick === d));
+  document.querySelector('meta[name="theme-color"]').content = THEME_BAR[d] || "#191919";
+}
+document.querySelectorAll("[data-design-pick]").forEach(b => b.onclick = () => setDesign(b.dataset.designPick));
+setDesign(document.documentElement.dataset.design);
 
 // ------------------------------------------------------------------ Router
 async function route() {
