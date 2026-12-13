@@ -1,0 +1,265 @@
+"""Kommandozeile.
+
+    python -m bundesliga_ai.cli import            # Daten laden, archivieren, Datenbank neu aufbauen
+    python -m bundesliga_ai.cli import --offline  # nur aus dem Rohdatenarchiv neu aufbauen
+    python -m bundesliga_ai.cli evaluate          # Modelle walk-forward trainieren und testen
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import itertools
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import db, evaluate as ev, importer, models, sources, teams
+
+ROOT = Path(__file__).resolve().parent.parent
+DB_PATH = ROOT / "data" / "bundesliga.db"
+RAW_DIR = ROOT / "data" / "raw"
+REPORTS = ROOT / "reports"
+FIRST_SEASON, LAST_COMPLETE, CURRENT = 2016, 2025, 2026
+
+
+def now_utc() -> str:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+
+
+# ====================================================================== import
+def cmd_import(args) -> None:
+    if DB_PATH.exists():
+        DB_PATH.unlink()
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    con = db.connect(DB_PATH)
+    teams.seed(con)
+    log = []
+    for y in range(args.first, CURRENT + 1):
+        steps = [(sources.football_data_spec(y), importer.import_football_data),
+                 (sources.openfootball_spec(y), importer.import_openfootball)]
+        if y == CURRENT:
+            steps.append((sources.openligadb_spec(y), importer.import_openligadb))
+        for spec, fn in steps:
+            try:
+                sid = sources.fetch(con, spec, RAW_DIR, offline=args.offline)
+            except Exception as e:  # noqa: BLE001
+                importer.issue(con, "warning" if y == CURRENT else "error", "source_unavailable", f"{spec.key}: {e}")
+                log.append((y, spec.source, None, "nicht verfügbar"))
+                continue
+            path = con.execute("SELECT raw_path FROM source_files WHERE source_id=?", (sid,)).fetchone()[0]
+            stats = fn(con, Path(path), sid, y)
+            log.append((y, spec.source, sid, stats))
+            print(f"{sources.season_label(y)} {spec.source:14s} {stats}")
+        con.commit()
+    report = import_report(con, log)
+    REPORTS.mkdir(exist_ok=True)
+    (REPORTS / "import_report.md").write_text(report, encoding="utf-8")
+    print(f"\nDatenbank: {DB_PATH}\nBericht:   {REPORTS / 'import_report.md'}")
+
+
+def import_report(con, log) -> str:
+    q = lambda sql, *a: con.execute(sql, a).fetchall()  # noqa: E731
+    L = ["# Importbericht", "", f"Erstellt: {now_utc()} (UTC)", ""]
+    L += ["## Quellen", "", "| ID | Quelle | Abruf (UTC) | SHA-256 | URL | Hinweis |", "|---|---|---|---|---|---|"]
+    for sid, src, url, off, at, sha, note in q(
+            "SELECT source_id,source,url,official_url,fetched_at,sha256,note FROM source_files ORDER BY source_id"):
+        hint = "Spiegel statt offizieller Quelle" if note else ""
+        L.append(f"| {sid} | {src} | {at} | `{sha[:12]}` | {url} | {hint} |")
+    L += ["", "## Saisons", "",
+          "| Saison | Spiele | gespielt | erwartet | Quoten Ø vorab | Pinnacle vorab | Ø Schluss | Gegenprüfung bestätigt | Konflikte |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    for (season,) in q("SELECT DISTINCT season FROM matches ORDER BY season"):
+        n, fin = q("SELECT COUNT(*), SUM(status='finished') FROM matches WHERE season=?", season)[0]
+        cov = {}
+        for book, obs in [("Market average", "pre-match"), ("Pinnacle", "pre-match"), ("Market average", "closing")]:
+            cov[(book, obs)] = q("SELECT COUNT(DISTINCT o.match_id) FROM odds_snapshots o JOIN matches m USING(match_id)"
+                                 " WHERE m.season=? AND bookmaker=? AND observation=?", season, book, obs)[0][0]
+        conf = q("SELECT COUNT(*) FROM data_issues i JOIN matches m USING(match_id) WHERE m.season=? AND kind='score_conflict'", season)[0][0]
+        confirmed = q("SELECT COUNT(*) FROM matches m WHERE season=? AND status='finished' AND "
+                      "(SELECT COUNT(DISTINCT source_id) FROM match_observations o WHERE o.match_id=m.match_id AND o.home_goals IS NOT NULL) >= 2",
+                      season)[0][0]
+        L.append(f"| {season} | {n} | {fin or 0} | 306 | {cov[('Market average','pre-match')]} | "
+                 f"{cov[('Pinnacle','pre-match')]} | {cov[('Market average','closing')]} | {confirmed} | {conf} |")
+    L += ["", "## Datenprobleme", ""]
+    rows = q("SELECT severity, kind, COUNT(*) FROM data_issues GROUP BY 1,2 ORDER BY 1,2")
+    if not rows:
+        L.append("Keine.")
+    else:
+        L += ["| Schwere | Art | Anzahl |", "|---|---|---|"] + [f"| {a} | {b} | {c} |" for a, b, c in rows]
+        L += ["", "Details (max. 40):", ""]
+        for sev, kind, mid, det in q("SELECT severity,kind,match_id,detail FROM data_issues ORDER BY severity='info', issue_id LIMIT 40"):
+            L.append(f"- **{sev}** {kind} {mid or ''}: {det.splitlines()[0][:200]}")
+    cur = sources.season_label(CURRENT)
+    last = q("SELECT MAX(kickoff_date) FROM matches WHERE season=? AND status='finished'", cur)[0][0]
+    nxt = q("SELECT MIN(kickoff_date) FROM matches WHERE season=? AND status='scheduled'", cur)[0][0]
+    L += ["", f"## Laufende Saison {cur}", "",
+          f"Letztes Ergebnis in den Daten: **{last}**, nächstes offenes Spiel laut Spielplan: **{nxt}**.",
+          "Liegt zwischen beiden mehr als eine Woche, sind die Quellen nicht aktuell; Prognosen für kommende",
+          "Spiele werden dann nicht erstellt (Warnung statt Schätzung, siehe Projektplan Abschnitt 06).", "",
+          "Hinweis: Football-Data enthält keine Tipico-Quoten. Der Marktvergleich nutzt den Durchschnitt",
+          "mehrerer Anbieter und Pinnacle. Tipico-spezifische Aussagen bleiben offen."]
+    return "\n".join(L) + "\n"
+
+
+# ==================================================================== evaluate
+def load_frame(con) -> pd.DataFrame:
+    df = pd.read_sql_query(
+        "SELECT match_id, season, kickoff_date, home_id AS home, away_id AS away, home_goals AS hg, away_goals AS ag, result "
+        "FROM matches ORDER BY kickoff_date, match_id", con)
+    df["season"] = df["season"].str[:4].astype(int)
+    df["date"] = pd.to_datetime(df["kickoff_date"]).to_numpy().astype("datetime64[D]")
+    for book, obs, tag in [("Market average", "pre-match", "avg"), ("Pinnacle", "pre-match", "ps"),
+                           ("Market average", "closing", "avgc"), ("Pinnacle", "closing", "psc")]:
+        o = pd.read_sql_query("SELECT match_id, selection, decimal_odds FROM odds_snapshots WHERE bookmaker=? AND observation=?",
+                              con, params=(book, obs)).pivot(index="match_id", columns="selection", values="decimal_odds")
+        o = o.reindex(columns=list("HDA")).add_prefix(f"{tag}_")
+        df = df.merge(o, left_on="match_id", right_index=True, how="left")
+    return df.reset_index(drop=True)
+
+
+def data_version(con) -> str:
+    shas = [r[0] for r in con.execute("SELECT sha256 FROM source_files ORDER BY sha256")]
+    return hashlib.sha256("".join(shas).encode()).hexdigest()[:12]
+
+
+def cmd_evaluate(args) -> None:
+    con = db.connect(DB_PATH)
+    df = load_frame(con)
+    hist = df[df["season"] <= LAST_COMPLETE].reset_index(drop=True)
+    y = models.outcome_index(hist["result"]).astype(int)
+    val, test = ev.split_mask(hist, "validation"), ev.split_mask(hist, "test")
+    first_pred = ev.SPLITS["validation"][0]
+
+    # ---- Parameterwahl nur auf Validierung
+    print("Elo-Raster …")
+    elo_grid = []
+    for k, h, r in itertools.product([10, 15, 20, 25], [40, 60, 80, 100], [0.1, 0.2, 0.33]):
+        p = models.EloParams(k=k, home_adv=h, regress=r)
+        pr = models.predict_elo(hist, first_pred, p)
+        elo_grid.append((ev.metrics(pr[val], y[val])["log_loss"], p))
+    elo_best = min(elo_grid, key=lambda t: t[0])[1]
+    print("Poisson-Raster …")
+    poi_grid = []
+    for xi, l2 in itertools.product([0.0005, 0.001, 0.002, 0.004], [1.0, 4.0, 8.0]):
+        p = models.PoissonParams(xi=xi, l2=l2)
+        pr = models.predict_poisson(hist, first_pred, p)
+        poi_grid.append((ev.metrics(pr[val], y[val])["log_loss"], p))
+    poi_best = min(poi_grid, key=lambda t: t[0])[1]
+
+    preds = {
+        "league-baseline-v1": models.predict_league_baseline(hist, first_pred),
+        elo_best.version: models.predict_elo(hist, first_pred, elo_best),
+        poi_best.version: models.predict_poisson(hist, first_pred, poi_best),
+        "market-avg-prematch": models.market_probs(hist[["avg_H", "avg_D", "avg_A"]].to_numpy()),
+        "market-pinnacle-prematch": models.market_probs(hist[["ps_H", "ps_D", "ps_A"]].to_numpy()),
+        "market-avg-closing (Referenz)": models.market_probs(hist[["avgc_H", "avgc_D", "avgc_A"]].to_numpy()),
+    }
+    # einfache Kombination der zwei Sportmodelle (Gewicht fest 50/50, nicht optimiert)
+    preds["elo+poisson-mean-v1"] = (preds[elo_best.version] + preds[poi_best.version]) / 2
+
+    dv = data_version(con)
+    created = now_utc()
+    core = ["league-baseline-v1", elo_best.version, poi_best.version, "market-avg-prematch", "elo+poisson-mean-v1"]
+    results = {}
+    for split, mask in [("validation", val), ("test", test)]:
+        ok = mask.copy()
+        for name in core:
+            ok &= ~np.isnan(preds[name]).any(1)
+        results[split] = {"mask": ok, "rows": {}}
+        for name, p in preds.items():
+            # Referenzquoten (Pinnacle, Schlussquoten) fehlen teilweise: eigene Teilmenge, n wird ausgewiesen
+            m_ok = ok & ~np.isnan(p).any(1)
+            m = ev.metrics(p[m_ok], y[m_ok])
+            results[split]["rows"][name] = m
+            con.execute("INSERT INTO evaluation_runs(created_at,split,model_version,metrics,data_version) VALUES (?,?,?,?,?)",
+                        (created, split, name, json.dumps(m), dv))
+
+    # Prognosen speichern
+    con.execute("DELETE FROM predictions")
+    for name, p in preds.items():
+        ok = ~np.isnan(p).any(1)
+        con.executemany("INSERT INTO predictions VALUES (?,?,?,?,?,?,?)",
+                        [(mid, "pre-match", name, *map(float, row), created)
+                         for mid, row in zip(hist["match_id"][ok], p[ok])])
+    con.commit()
+
+    # Bootstrap: Unterschied zum Markt (Test)
+    tm = results["test"]["mask"]
+    week = pd.to_datetime(hist["date"]).dt.strftime("%G-%V").to_numpy()[tm]
+    ref = ev.per_match_scores(preds["market-avg-prematch"][tm], y[tm])["log_loss"]
+    boot = {}
+    for name, p in preds.items():
+        if name == "market-avg-prematch":
+            continue
+        sub = ~np.isnan(p[tm]).any(1)
+        boot[name] = ev.grouped_bootstrap_diff(ev.per_match_scores(p[tm][sub], y[tm][sub])["log_loss"], ref[sub], week[sub])
+    per_season = {}
+    for s in range(ev.SPLITS["test"][0], ev.SPLITS["test"][1] + 1):
+        sm = tm & (hist["season"] == s).to_numpy()
+        per_season[s] = {n: ev.metrics(p[sm & ~np.isnan(p).any(1)], y[sm & ~np.isnan(p).any(1)])["log_loss"]
+                         for n, p in preds.items()}
+    calib = {n: ev.calibration_table(preds[n][tm], y[tm]) for n in [elo_best.version, poi_best.version, "market-avg-prematch"]}
+
+    report = eval_report(results, boot, per_season, calib, elo_grid, poi_grid, elo_best, poi_best, dv, created)
+    (REPORTS / "evaluation_report.md").write_text(report, encoding="utf-8")
+    summary = {"created": created, "data_version": dv,
+               "splits": {k: {"n": int(v["mask"].sum()), "rows": v["rows"]} for k, v in results.items()},
+               "bootstrap_vs_market_test": boot}
+    (REPORTS / "evaluation_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(report)
+
+
+def eval_report(results, boot, per_season, calib, elo_grid, poi_grid, elo_best, poi_best, dv, created) -> str:
+    L = ["# Auswertung Basismodelle", "", f"Erstellt: {created} (UTC) · Datenstand: `{dv}`", "",
+         "Zeitliche Aufteilung: Training 2016/17–2018/19, Validierung 2019/20–2022/23, "
+         "gesperrter Test 2023/24–2025/26. Parameter wurden nur auf der Validierung gewählt.", ""]
+    for split in ["validation", "test"]:
+        n = int(results[split]["mask"].sum())
+        L += [f"## {'Validierung' if split == 'validation' else 'Test'} ({n} Spiele)", "",
+              "| Modell | n | Log Loss | Brier | RPS | Accuracy |", "|---|---|---|---|---|---|"]
+        for name, m in sorted(results[split]["rows"].items(), key=lambda kv: kv[1]["log_loss"]):
+            L.append(f"| {name} | {m['n']} | {m['log_loss']:.4f} | {m['brier']:.4f} | {m['rps']:.4f} | {m['accuracy']:.3f} |")
+        L.append("")
+    L += ["## Test: Log-Loss-Differenz zum Marktdurchschnitt (vor dem Spiel)", "",
+          "Positiv = schlechter als der Markt. 95-%-Intervall per Bootstrap über ganze Spielwochen.", "",
+          "| Modell | Differenz | 95-%-Intervall |", "|---|---|---|"]
+    for name, (d, lo, hi) in sorted(boot.items(), key=lambda kv: kv[1][0]):
+        L.append(f"| {name} | {d:+.4f} | [{lo:+.4f}, {hi:+.4f}] |")
+    L += ["", "## Test: Log Loss je Saison", "", "| Modell | " + " | ".join(f"{s}/{(s+1)%100:02d}" for s in per_season) + " |",
+          "|---|" + "---|" * len(per_season)]
+    for name in next(iter(per_season.values())):
+        L.append(f"| {name} | " + " | ".join(f"{per_season[s][name]:.4f}" for s in per_season) + " |")
+    L += ["", "## Kalibrierung (Test, alle drei Ausgänge gepoolt)", ""]
+    for name, t in calib.items():
+        L += [f"**{name}**", "", "| Bereich | n | vorhergesagt | beobachtet |", "|---|---|---|---|"]
+        for _, r in t.iterrows():
+            L.append(f"| {r['bin']} | {r['n']} | {r['vorhergesagt']:.3f} | {r['beobachtet']:.3f} |")
+        L.append("")
+    L += ["## Parameterwahl (Validierung, Log Loss)", "", f"Elo gewählt: `{elo_best.version}`", ""]
+    L += [f"- {p.version}: {ll:.4f}" for ll, p in sorted(elo_grid, key=lambda t: t[0])[:5]]
+    L += ["", f"Poisson gewählt: `{poi_best.version}`", ""]
+    L += [f"- {p.version}: {ll:.4f}" for ll, p in sorted(poi_grid, key=lambda t: t[0])]
+    L += ["", "## Einordnung", "",
+          "- Die Marktquoten sind vor dem Spiel, aber zu einem nicht exakt bekannten Zeitpunkt erhoben "
+          "(Football-Data: i. d. R. Freitag bzw. Dienstag vor dem Spieltag). Schlussquoten sind nur Referenz.",
+          "- Keine Tipico-Quoten in den Daten. Ein besseres Modell bedeutet keinen finanziellen Gewinn."]
+    return "\n".join(L) + "\n"
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="bundesliga_ai")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    pi = sub.add_parser("import")
+    pi.add_argument("--offline", action="store_true", help="nur archivierte Rohdaten verwenden")
+    pi.add_argument("--first", type=int, default=FIRST_SEASON)
+    sub.add_parser("evaluate")
+    args = ap.parse_args(argv)
+    {"import": cmd_import, "evaluate": cmd_evaluate}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,125 @@
+import json
+import sqlite3
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from bundesliga_ai import db, evaluate as ev, importer, models, teams
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+# ------------------------------------------------------------------ Quoten
+def test_market_probs_example_from_plan():
+    # Beispiel aus dem Projektplan (S. 6). Exakt: 47,02 / 26,87 / 26,12 % – der Plan nennt 47,1 % (Rundung).
+    p = models.market_probs(np.array([[2.00, 3.50, 3.60]]))
+    assert p.sum() == pytest.approx(1.0)
+    assert np.round(p[0] * 100, 1).tolist() == [47.0, 26.9, 26.1]
+
+
+# ------------------------------------------------------------------ Modelle
+def test_poisson_1x2_sums_to_one_and_is_symmetric():
+    p = models.poisson_1x2(np.array([1.4, 2.0]), np.array([1.4, 0.8]), 10)
+    assert np.allclose(p.sum(1), 1)
+    assert p[0, 0] == pytest.approx(p[0, 2])
+    assert p[1, 0] > p[1, 2]
+
+
+def test_ordered_logit_probs_valid():
+    p = models.ordered_logit_probs(np.linspace(-1, 1, 11), 1.5, 0.2, -0.9)
+    assert np.allclose(p.sum(1), 1) and (p > 0).all()
+    assert np.all(np.diff(p[:, 0]) > 0)  # stärkeres Heimteam -> höhere Heimsieg-WK
+
+
+def _synthetic(n_seasons=7, seed=0):
+    rng = np.random.default_rng(seed)
+    names = [f"t{i}" for i in range(6)]
+    strength = rng.normal(0, 0.3, len(names))
+    rows, day = [], np.datetime64("2015-08-01")
+    for s in range(n_seasons):
+        d = day + np.timedelta64(365 * s, "D")
+        for rnd in range(2):
+            for i, h in enumerate(names):
+                for j, a in enumerate(names):
+                    if i == j:
+                        continue
+                    d = d + np.timedelta64(1, "D")
+                    hg = rng.poisson(np.exp(0.3 + strength[i] - strength[j]))
+                    ag = rng.poisson(np.exp(0.1 + strength[j] - strength[i]))
+                    rows.append(dict(season=2015 + s, date=d, home=h, away=a, hg=hg, ag=ag,
+                                     result="H" if hg > ag else "A" if hg < ag else "D"))
+    return pd.DataFrame(rows)
+
+
+@pytest.mark.parametrize("model", ["elo", "poisson"])
+def test_no_future_leakage(model):
+    """Ein geändertes späteres Ergebnis darf frühere Prognosen nicht verändern."""
+    df = _synthetic()
+    df2 = df.copy()
+    cut = len(df) - 20
+    df2.loc[cut:, ["hg", "ag", "result"]] = [9, 0, "H"]
+    run = (lambda d: models.predict_elo(d, 2019, models.EloParams())) if model == "elo" else \
+          (lambda d: models.predict_poisson(d, 2019, models.PoissonParams(window_days=2000)))
+    a, b = run(df), run(df2)
+    same_day_or_later = df["date"] >= df.loc[cut, "date"]
+    m = ~same_day_or_later.to_numpy() & ~np.isnan(a).any(1)
+    assert m.sum() > 50
+    assert np.allclose(a[m], b[m])
+    assert np.allclose(a[~np.isnan(a).any(1)].sum(1), 1)
+
+
+def test_grouped_bootstrap_zero_difference():
+    d, lo, hi = ev.grouped_bootstrap_diff(np.ones(50), np.ones(50), np.repeat(np.arange(10), 5), n_boot=200)
+    assert d == lo == hi == 0
+
+
+# ------------------------------------------------------------------ Import
+def test_unknown_team_is_rejected():
+    with pytest.raises(teams.UnknownTeam):
+        teams.team_id("FC Phantasie")
+    assert teams.team_id("M'gladbach") == teams.team_id("Borussia Mönchengladbach")
+
+
+CSV = """Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,AvgH,AvgD,AvgA,PSH,PSD,PSA
+D1,22/08/2025,19:30,Bayern Munich,RB Leipzig,6,0,H,1.30,6.00,8.50,1.31,6.2,9.0
+D1,23/08/2025,14:30,Ein Frankfurt,Werder Bremen,4,1,H,1.85,3.90,4.00,1.0,3.9,4.1
+"""
+
+
+def test_import_football_data_and_cross_check(tmp_path):
+    con = db.connect(tmp_path / "t.db")
+    teams.seed(con)
+    p = tmp_path / "D1.csv"
+    p.write_text(CSV)
+    con.execute("INSERT INTO source_files VALUES (1,'football-data','x',NULL,'t','s',?,NULL)", (str(p),))
+    st = importer.import_football_data(con, p, 1, 2025)
+    assert st["matches"] == 2 and st["invalid_odds"] == 1          # PSH=1.0 ist ungültig
+    r = con.execute("SELECT kickoff_utc, result FROM matches WHERE match_id='BL1-2025-bayern-leipzig'").fetchone()
+    assert r == ("2025-08-22T18:30:00Z", "H")                       # UK-Zeit (BST) -> UTC
+
+    oldb = [{"matchDateTimeUTC": "2025-08-22T18:30:00Z", "matchDateTime": "2025-08-22T20:30:00",
+             "matchIsFinished": True, "group": {"groupOrderID": 1},
+             "team1": {"teamName": "FC Bayern München"}, "team2": {"teamName": "RB Leipzig"},
+             "matchResults": [{"resultTypeID": 1, "pointsTeam1": 3, "pointsTeam2": 0},
+                              {"resultTypeID": 2, "pointsTeam1": 6, "pointsTeam2": 1}]}]
+    q = tmp_path / "oldb.json"
+    q.write_text(json.dumps(oldb))
+    con.execute("INSERT INTO source_files VALUES (2,'openligadb','y',NULL,'t','s2',?,NULL)", (str(q),))
+    st = importer.import_openligadb(con, q, 2, 2025)
+    assert st == {"conflict": 1}                                    # 6:0 vs. 6:1 wird gemeldet, nicht überschrieben
+    assert con.execute("SELECT matchday, away_goals FROM matches WHERE match_id='BL1-2025-bayern-leipzig'").fetchone() == (1, 0)
+
+
+# ------------------------------------------------------- Abnahme Datenbasis
+DB = ROOT / "data" / "bundesliga.db"
+
+
+@pytest.mark.skipif(not DB.exists(), reason="Datenbank noch nicht importiert")
+def test_database_acceptance():
+    con = sqlite3.connect(DB)
+    rows = con.execute("SELECT season, COUNT(*), SUM(status='finished') FROM matches "
+                       "WHERE season < '2026' GROUP BY season").fetchall()
+    assert rows and all(n == 306 and fin == 306 for _, n, fin in rows)
+    assert con.execute("SELECT COUNT(*) FROM data_issues WHERE kind='score_conflict'").fetchone()[0] == 0
