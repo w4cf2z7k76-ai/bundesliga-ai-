@@ -13,6 +13,7 @@ python -m bundesliga_ai.cli import             # Rohdaten laden + archivieren, D
 python -m bundesliga_ai.cli import --offline   # Datenbank nur aus data/raw/ reproduzieren
 python -m bundesliga_ai.cli evaluate           # Modelle walk-forward trainieren und testen (~1 Min.)
 python -m bundesliga_ai.cli predict            # Prognosen für die laufende Saison (nach evaluate)
+python -m bundesliga_ai.cli market-blend       # Phase 3: Marktquoten als Modelleingabe (Stacking)
 python -m pytest -q                            # Tests
 uvicorn bundesliga_ai.api:app --host 0.0.0.0 --port 8000   # Web-App starten
 ```
