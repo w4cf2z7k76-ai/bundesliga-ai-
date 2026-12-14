@@ -124,6 +124,10 @@ def get_all_pages(endpoint: str, params: dict, budget: Budget) -> tuple[list, di
         if nxt is None:
             errors = {**(errors if isinstance(errors, dict) else {}), "page": f"Seite {page} fehlt"}
             break
+        e = nxt.get("errors")
+        if e:
+            errors = {**(errors if isinstance(errors, dict) else {}), f"Seite {page}": str(e)[:200]}
+            break
         items += nxt.get("response") or []
     return items, errors if isinstance(errors, dict) else {"errors": str(errors)}
 
@@ -161,7 +165,9 @@ def fetch_all(seasons: list[int], max_calls: int) -> dict:
     info["players"] = {}
     for s in sorted({weight_season(s, ok_seasons) for s in ok_seasons}):
         pl, e = get_all_pages("players", {"league": LEAGUE, "season": s}, budget)
-        info["players"][s] = {"n_players": len(pl), "errors": e, "complete": bool(pl) and not e}
+        info["players"][s] = {"n_players": len(pl), "errors": e, "complete": bool(pl) and not e,
+                              "pages_reported": ((cached("players", {"league": LEAGUE, "season": s}) or {})
+                                                 .get("paging") or {}).get("total")}
     info["calls_used"] = budget.used
     return info
 
@@ -179,8 +185,8 @@ def player_minutes(season: int) -> dict[int, float] | None:
     pages = [first]
     for p in range(2, ((first.get("paging") or {}).get("total", 1) or 1) + 1):
         nxt = cached("players", {"league": LEAGUE, "season": season, "page": p})
-        if not nxt:
-            return None
+        if not nxt or nxt.get("errors"):
+            break                                   # Gratis-Plan: weitere Seiten gesperrt -> nur vorhandene Spieler
         pages.append(nxt)
     out: dict[int, float] = {}
     for pg in pages:
@@ -408,6 +414,9 @@ def report(o: dict) -> str:
         err = "; ".join(f"{k}: {v}" for k, v in (r.get("errors") or {}).items())
         L.append(f"| {_lbl(s)} | {cov.get(s, {}).get('injuries')} | {r['status']}{' – ' + err if err else ''} | "
                  f"{r.get('n_injuries', '–')} | {r.get('n_fixtures', '–')} |")
+    for ps, r in (f.get("players") or {}).items():
+        L.append(f"Spielerminuten {_lbl(int(ps))}: {r['n_players']} Spieler, Seiten laut API {r.get('pages_reported')}"
+                 + (f", Fehler: {r['errors']}" if r.get("errors") else "") + ".")
     L.append(f"\nSaisons mit verwertbaren Ausfalldaten: {', '.join(_lbl(s) for s in o['covered']) or 'keine'}.")
     if o.get("unknown_teams"):
         L.append(f"Nicht zugeordnete Vereinsnamen (Spiele fehlen): {', '.join(o['unknown_teams'])}.")
