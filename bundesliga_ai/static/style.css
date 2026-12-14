@@ -199,3 +199,18 @@ html[data-design="neon"] select option { background: #0a0d1f; }
 .xg { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center; gap: 8px; margin-bottom: 10px; }
 .xgnum { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
 html[data-design="stadion"] .xgnum { color: var(--accent); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+/* Lange Teamnamen (z. B. Borussia Mönchengladbach): umbrechen statt überlaufen */
+.mrow, .xg { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.mrow .team > span:not(.badge), .xg > * { min-width: 0; overflow-wrap: break-word; hyphens: manual; line-height: 1.2; }
+@media (max-width: 480px) {
+  /* schmal: Teamzeichen über den Namen, Name bekommt die ganze Spaltenbreite */
+  .mrow { gap: 6px; align-items: start; }
+  .mrow .team { flex-direction: column; gap: 4px; text-align: center; }
+  .mrow .home.team { flex-direction: column-reverse; justify-content: flex-end; }
+  .mrow .team > span:not(.badge) { text-align: center; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
+  .mrow .score { align-self: center; }
+  .mrow .home, .mrow .away,
+  html[data-design] .mrow .home, html[data-design] .mrow .away { font-size: 14px; }
+  .badge { width: 26px; height: 26px; font-size: 10px; }
+}
