@@ -156,15 +156,54 @@ def fetch_all(seasons: list[int], max_calls: int) -> dict:
         fx, e2 = get_all_pages("fixtures", {"league": LEAGUE, "season": s}, budget)
         info["seasons"][s] = {"status": "ok" if fx and not e2 else "Spielplan fehlt", "errors": e2,
                               "n_injuries": len(inj), "n_fixtures": len(fx)}
+    # Spielerbedeutung: Einsatzminuten der Vorsaison (für die erste Saison mit Daten: dieselbe Saison)
+    ok_seasons = sorted(s for s, r in info["seasons"].items() if r.get("status") == "ok")
+    info["players"] = {}
+    for s in sorted({weight_season(s, ok_seasons) for s in ok_seasons}):
+        pl, e = get_all_pages("players", {"league": LEAGUE, "season": s}, budget)
+        info["players"][s] = {"n_players": len(pl), "errors": e, "complete": bool(pl) and not e}
     info["calls_used"] = budget.used
     return info
 
 
+def weight_season(s: int, ok_seasons: list[int]) -> int:
+    """Vorsaison, wenn sie Daten hat; sonst (erste Saison, nur Training) die Saison selbst."""
+    return s - 1 if (s - 1) in ok_seasons else s
+
+
+def player_minutes(season: int) -> dict[int, float] | None:
+    """Spieler-ID -> Anteil an möglichen Bundesliga-Minuten (34 × 90) einer Saison, nur aus dem Archiv."""
+    first = cached("players", {"league": LEAGUE, "season": season})
+    if not first or first.get("errors") or not first.get("response"):
+        return None
+    pages = [first]
+    for p in range(2, ((first.get("paging") or {}).get("total", 1) or 1) + 1):
+        nxt = cached("players", {"league": LEAGUE, "season": season, "page": p})
+        if not nxt:
+            return None
+        pages.append(nxt)
+    out: dict[int, float] = {}
+    for pg in pages:
+        for it in pg.get("response") or []:
+            mins = sum(((st.get("games") or {}).get("minutes") or 0) for st in it.get("statistics") or []
+                       if (st.get("league") or {}).get("id") in (LEAGUE, None))
+            out[it["player"]["id"]] = out.get(it["player"]["id"], 0) + mins / 3060.0
+    return {k: min(v, 1.0) for k, v in out.items()}
+
+
 # ============================================================== Merkmale
+NEW_PLAYER_WEIGHT = 0.25   # Spieler ohne Bundesliga-Minuten in der Gewichtssaison (z. B. Neuzugang)
+REGULAR = 0.5              # Stammspieler: mindestens die Hälfte der möglichen Minuten
+
+
 def load_absences(seasons: list[int]) -> tuple[pd.DataFrame, list[str]]:
-    """Je Spiel (season, home, away): Anzahl fehlender/fraglicher Spieler je Team (nur Archiv)."""
+    """Je Spiel (season, home, away): Anzahl fehlender/fraglicher Spieler je Team (nur Archiv),
+    dazu fehlende Spieler gewichtet nach Einsatzminuten der Vorsaison (w_h/w_a) und fehlende Stammspieler (reg_h/reg_a)."""
     rows, unknown = [], set()
+    ok_seasons = [s for s in seasons if (cached("injuries", {"league": LEAGUE, "season": s}) or {}).get("response")
+                  and not (cached("injuries", {"league": LEAGUE, "season": s}) or {}).get("errors")]
     for s in seasons:
+        mins = player_minutes(weight_season(s, ok_seasons)) if s in ok_seasons else None
         inj = cached("injuries", {"league": LEAGUE, "season": s})
         fx = cached("fixtures", {"league": LEAGUE, "season": s})
         if not inj or not fx or inj.get("errors") or not inj.get("response"):
@@ -183,7 +222,10 @@ def load_absences(seasons: list[int]) -> tuple[pd.DataFrame, list[str]]:
             if hid and aid:
                 fixtures[f["fixture"]["id"]] = {"season": s, "home": hid, "away": aid,
                                                 "home_api": h["id"], "away_api": a["id"],
-                                                "miss_h": 0, "miss_a": 0, "q_h": 0, "q_a": 0}
+                                                "miss_h": 0, "miss_a": 0, "q_h": 0, "q_a": 0,
+                                                "w_h": 0.0 if mins else np.nan, "w_a": 0.0 if mins else np.nan,
+                                                "reg_h": 0 if mins else np.nan, "reg_a": 0 if mins else np.nan,
+                                                "_seen": set()}
         for it in inj_items:
             fid = (it.get("fixture") or {}).get("id")
             if fid not in fixtures:
@@ -192,10 +234,19 @@ def load_absences(seasons: list[int]) -> tuple[pd.DataFrame, list[str]]:
             side = "h" if it["team"]["id"] == f["home_api"] else "a" if it["team"]["id"] == f["away_api"] else None
             if side is None:
                 continue
-            typ = (it.get("player") or {}).get("type", "")
+            pl = it.get("player") or {}
+            if (pl.get("id"), side) in f["_seen"]:          # doppelte Meldung desselben Spielers
+                continue
+            f["_seen"].add((pl.get("id"), side))
+            typ = pl.get("type", "")
             f[("miss_" if typ == "Missing Fixture" else "q_") + side] += 1
+            if mins and typ == "Missing Fixture":
+                w = mins.get(pl.get("id"), NEW_PLAYER_WEIGHT)
+                f["w_" + side] += w
+                f["reg_" + side] += int(w >= REGULAR)
         rows += list(fixtures.values())
-    out = pd.DataFrame(rows, columns=["season", "home", "away", "miss_h", "miss_a", "q_h", "q_a"])
+    out = pd.DataFrame(rows, columns=["season", "home", "away", "miss_h", "miss_a", "q_h", "q_a",
+                                      "w_h", "w_a", "reg_h", "reg_a"])
     return out, sorted(unknown)
 
 
@@ -242,6 +293,8 @@ FEATURES = {
     "Kontrolle: ohne Ausfälle (nur Kalibrierung)": lambda d: np.zeros((len(d), 1)),
     "Fehlende (Diff.)": lambda d: (d["miss_h"] - d["miss_a"]).to_numpy(float)[:, None],
     "Fehlende + Fragliche (Diff.)": lambda d: np.column_stack([d["miss_h"] - d["miss_a"], d["q_h"] - d["q_a"]]).astype(float),
+    "Fehlende gewichtet nach Minuten (Diff.)": lambda d: (d["w_h"] - d["w_a"]).to_numpy(float)[:, None],
+    "Fehlende Stammspieler (Diff.)": lambda d: (d["reg_h"] - d["reg_a"]).to_numpy(float)[:, None],
 }
 
 
@@ -288,6 +341,13 @@ def run(max_calls: int = 90) -> dict:
           P[name] = best[3]
           grids[name] = [(None if np.isnan(a) else round(a, 4), b, c) for a, b, c, *_ in g]
           notes[name] = f"Merkmale: {best[1]}, L2={best[2]:g}; Gewichte je Saison [b…, cH, cA]: {best[4]}"
+          if not g_ok and not ctrl:
+              # Ohne Validierung lässt sich keine Variante wählen: jede einzeln zeigen (nur als Hinweis)
+              for v, fn, l2, pr, prm in g:
+                  if l2 == 10.0:
+                      hn = f"{tag} + {fn} [Hinweis]"
+                      P[hn] = pr
+                      notes[hn] = f"L2=10 fest; Gewichte je Saison [b…, cH, cA]: {prm}"
 
     common = np.ones(len(df), bool)
     for p in P.values():

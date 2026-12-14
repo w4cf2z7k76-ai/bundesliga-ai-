@@ -235,10 +235,11 @@ def test_injury_absences_counted_per_side(tmp_path, monkeypatch):
         {"fixture": {"id": 1}, "teams": {"home": {"id": 157, "name": "Bayern München"},
                                          "away": {"id": 165, "name": "Borussia Dortmund"}}}]}
     injs = {"errors": [], "paging": {"current": 1, "total": 1}, "response": [
-        {"player": {"type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": 1}},
-        {"player": {"type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": 1}},
-        {"player": {"type": "Questionable"}, "team": {"id": 165}, "fixture": {"id": 1}},
-        {"player": {"type": "Missing Fixture"}, "team": {"id": 165}, "fixture": {"id": 99}}]}
+        {"player": {"id": 1, "type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": 1}},
+        {"player": {"id": 2, "type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": 1}},
+        {"player": {"id": 2, "type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": 1}},   # doppelt
+        {"player": {"id": 3, "type": "Questionable"}, "team": {"id": 165}, "fixture": {"id": 1}},
+        {"player": {"id": 4, "type": "Missing Fixture"}, "team": {"id": 165}, "fixture": {"id": 99}}]}
     (tmp_path / "fixtures_league-78_season-2023__20261214T000000Z__x.json").write_text(json.dumps(fx))
     (tmp_path / "injuries_league-78_season-2023__20261214T000000Z__x.json").write_text(json.dumps(injs))
     df, unknown = inj.load_absences([2023])
@@ -253,3 +254,26 @@ def test_injury_fetch_without_key_makes_no_calls(tmp_path, monkeypatch):
     monkeypatch.delenv("API_FOOTBALL_KEY", raising=False)
     info = inj.fetch_all([2023], 5)
     assert info["calls_used"] == 0
+
+
+def test_injury_weights_use_previous_season_minutes(tmp_path, monkeypatch):
+    import json
+    from bundesliga_ai import injuries as inj
+    monkeypatch.setattr(inj, "RAW", tmp_path)
+    def put(name, s, resp):
+        (tmp_path / f"{name}_league-78_season-{s}__20261214T000000Z__x.json").write_text(
+            json.dumps({"errors": [], "paging": {"current": 1, "total": 1}, "response": resp}))
+    for s in (2022, 2023):
+        put("fixtures", s, [{"fixture": {"id": s}, "teams": {"home": {"id": 157, "name": "Bayern München"},
+                                                             "away": {"id": 165, "name": "Borussia Dortmund"}}}])
+        put("injuries", s, [{"player": {"id": 1, "type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": s}},
+                            {"player": {"id": 2, "type": "Missing Fixture"}, "team": {"id": 165}, "fixture": {"id": s}}])
+    # Spieler 1: Stammspieler 2022, 2023 kaum gespielt; Spieler 2 nur 2023 (Neuzugang aus Sicht 2023 nicht)
+    put("players", 2022, [{"player": {"id": 1}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 2754}}]}])
+    put("players", 2023, [{"player": {"id": 1}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 90}}]},
+                          {"player": {"id": 2}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 3000}}]}])
+    df, _ = inj.load_absences([2022, 2023])
+    r23 = df[df.season == 2023].iloc[0]
+    assert r23.w_h == pytest.approx(0.9)                 # 2023 nutzt Minuten aus 2022, nicht aus 2023
+    assert r23.w_a == pytest.approx(inj.NEW_PLAYER_WEIGHT)
+    assert (r23.reg_h, r23.reg_a) == (1, 0)
