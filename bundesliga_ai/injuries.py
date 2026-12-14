@@ -100,6 +100,13 @@ def get(endpoint: str, params: dict, budget: Budget, refresh: bool = False) -> d
     except urllib.error.HTTPError as e:
         print(f"  {endpoint} {params}: HTTP {e.code}")
         return None
+    parsed = json.loads(data)
+    errs = parsed.get("errors")
+    if isinstance(errs, dict) and any(k in errs for k in ("requests", "rateLimit", "token", "access")):
+        # Tageslimit/Zugangsfehler: nicht archivieren, sonst blockiert die Fehlermeldung spätere Läufe
+        print(f"  {endpoint} {params}: {list(errs)} – nicht archiviert")
+        budget.left = 0
+        return parsed
     RAW.mkdir(parents=True, exist_ok=True)
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     sha = hashlib.sha256(data).hexdigest()
@@ -108,7 +115,7 @@ def get(endpoint: str, params: dict, budget: Budget, refresh: bool = False) -> d
     path.with_suffix(".json.meta.json").write_text(json.dumps(
         {"url": url, "official_url": url, "fetched_at": now.isoformat(), "sha256": sha,
          "note": "API-Football v3; Schlüssel per Header, nicht archiviert"}, indent=2), encoding="utf-8")
-    return json.loads(data)
+    return parsed
 
 
 def get_all_pages(endpoint: str, params: dict, budget: Budget) -> tuple[list, dict]:
@@ -163,11 +170,16 @@ def fetch_all(seasons: list[int], max_calls: int) -> dict:
     # Spielerbedeutung: Einsatzminuten der Vorsaison (für die erste Saison mit Daten: dieselbe Saison)
     ok_seasons = sorted(s for s, r in info["seasons"].items() if r.get("status") == "ok")
     info["players"] = {}
+    # Gratis-Plan erlaubt höchstens Seite 3 -> ligaweit nur 60 Spieler. Daher je Verein abrufen (2–3 Seiten).
     for s in sorted({weight_season(s, ok_seasons) for s in ok_seasons}):
-        pl, e = get_all_pages("players", {"league": LEAGUE, "season": s}, budget)
-        info["players"][s] = {"n_players": len(pl), "errors": e, "complete": bool(pl) and not e,
-                              "pages_reported": ((cached("players", {"league": LEAGUE, "season": s}) or {})
-                                                 .get("paging") or {}).get("total")}
+        team_ids = season_team_ids(s)
+        n, errs = 0, {}
+        for tid in team_ids:
+            pl, e = get_all_pages("players", {"season": s, "team": tid}, budget)
+            n += len(pl)
+            if e:
+                errs[tid] = e
+        info["players"][s] = {"n_players": n, "n_teams": len(team_ids), "errors": errs, "complete": not errs}
     info["calls_used"] = budget.used
     return info
 
@@ -177,23 +189,40 @@ def weight_season(s: int, ok_seasons: list[int]) -> int:
     return s - 1 if (s - 1) in ok_seasons else s
 
 
-def player_minutes(season: int) -> dict[int, float] | None:
-    """Spieler-ID -> Anteil an möglichen Bundesliga-Minuten (34 × 90) einer Saison, nur aus dem Archiv."""
-    first = cached("players", {"league": LEAGUE, "season": season})
+def season_team_ids(season: int) -> list[int]:
+    fx = cached("fixtures", {"league": LEAGUE, "season": season}) or {}
+    return sorted({f["teams"][side]["id"] for f in fx.get("response") or [] for side in ("home", "away")})
+
+
+def _pages(params: dict) -> list[dict] | None:
+    first = cached("players", params)
     if not first or first.get("errors") or not first.get("response"):
         return None
     pages = [first]
     for p in range(2, ((first.get("paging") or {}).get("total", 1) or 1) + 1):
-        nxt = cached("players", {"league": LEAGUE, "season": season, "page": p})
+        nxt = cached("players", {**params, "page": p})
         if not nxt or nxt.get("errors"):
-            break                                   # Gratis-Plan: weitere Seiten gesperrt -> nur vorhandene Spieler
+            return None
         pages.append(nxt)
+    return pages
+
+
+def player_minutes(season: int) -> dict[int, float] | None:
+    """Spieler-ID -> Anteil an möglichen Bundesliga-Minuten (34 × 90) einer Saison, nur aus dem Archiv.
+    Nur wenn die Kader ALLER Vereine vollständig vorliegen, sonst None (keine halbe Gewichtung)."""
+    teams_ = season_team_ids(season)
+    if not teams_:
+        return None
     out: dict[int, float] = {}
-    for pg in pages:
-        for it in pg.get("response") or []:
-            mins = sum(((st.get("games") or {}).get("minutes") or 0) for st in it.get("statistics") or []
-                       if (st.get("league") or {}).get("id") in (LEAGUE, None))
-            out[it["player"]["id"]] = out.get(it["player"]["id"], 0) + mins / 3060.0
+    for tid in teams_:
+        pages = _pages({"season": season, "team": tid})
+        if pages is None:
+            return None
+        for pg in pages:
+            for it in pg.get("response") or []:
+                mins = sum(((st.get("games") or {}).get("minutes") or 0) for st in it.get("statistics") or []
+                           if (st.get("league") or {}).get("id") == LEAGUE)
+                out[it["player"]["id"]] = max(out.get(it["player"]["id"], 0.0), mins / 3060.0)
     return {k: min(v, 1.0) for k, v in out.items()}
 
 
@@ -415,8 +444,9 @@ def report(o: dict) -> str:
         L.append(f"| {_lbl(s)} | {cov.get(s, {}).get('injuries')} | {r['status']}{' – ' + err if err else ''} | "
                  f"{r.get('n_injuries', '–')} | {r.get('n_fixtures', '–')} |")
     for ps, r in (f.get("players") or {}).items():
-        L.append(f"Spielerminuten {_lbl(int(ps))}: {r['n_players']} Spieler, Seiten laut API {r.get('pages_reported')}"
-                 + (f", Fehler: {r['errors']}" if r.get("errors") else "") + ".")
+        L.append(f"Spielerminuten {_lbl(int(ps))}: {r['n_players']} Spieler aus {r.get('n_teams')} Vereinen"
+                 + (f", unvollständig bei {len(r['errors'])} Vereinen (gewichtete Merkmale fehlen dann)" if r.get("errors") else "")
+                 + ".")
     L.append(f"\nSaisons mit verwertbaren Ausfalldaten: {', '.join(_lbl(s) for s in o['covered']) or 'keine'}.")
     if o.get("unknown_teams"):
         L.append(f"Nicht zugeordnete Vereinsnamen (Spiele fehlen): {', '.join(o['unknown_teams'])}.")

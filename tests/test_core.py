@@ -269,9 +269,13 @@ def test_injury_weights_use_previous_season_minutes(tmp_path, monkeypatch):
         put("injuries", s, [{"player": {"id": 1, "type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": s}},
                             {"player": {"id": 2, "type": "Missing Fixture"}, "team": {"id": 165}, "fixture": {"id": s}}])
     # Spieler 1: Stammspieler 2022, 2023 kaum gespielt; Spieler 2 nur 2023 (Neuzugang aus Sicht 2023 nicht)
-    put("players", 2022, [{"player": {"id": 1}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 2754}}]}])
-    put("players", 2023, [{"player": {"id": 1}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 90}}]},
-                          {"player": {"id": 2}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 3000}}]}])
+    def players(s, team, resp):
+        (tmp_path / f"players_season-{s}_team-{team}__20261214T000000Z__x.json").write_text(
+            json.dumps({"errors": [], "paging": {"current": 1, "total": 1}, "response": resp}))
+    players(2022, 157, [{"player": {"id": 1}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 2754}}]}])
+    players(2022, 165, [{"player": {"id": 9}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 100}}]}])
+    players(2023, 157, [{"player": {"id": 1}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 90}}]}])
+    players(2023, 165, [{"player": {"id": 2}, "statistics": [{"league": {"id": 78}, "games": {"minutes": 3000}}]}])
     df, _ = inj.load_absences([2022, 2023])
     r23 = df[df.season == 2023].iloc[0]
     assert r23.w_h == pytest.approx(0.9)                 # 2023 nutzt Minuten aus 2022, nicht aus 2023
