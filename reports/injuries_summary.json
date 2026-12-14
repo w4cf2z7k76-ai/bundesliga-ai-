@@ -1,0 +1,457 @@
+{
+  "fetch": {
+    "seasons": {
+      "2025": {
+        "status": "nicht verfügbar",
+        "errors": {
+          "plan": "Free plans do not have access to this season, try from 2022 to 2024."
+        },
+        "n_injuries": 0
+      },
+      "2024": {
+        "status": "ok",
+        "errors": {},
+        "n_injuries": 2638,
+        "n_fixtures": 308
+      },
+      "2023": {
+        "status": "ok",
+        "errors": {},
+        "n_injuries": 2701,
+        "n_fixtures": 308
+      },
+      "2022": {
+        "status": "ok",
+        "errors": {},
+        "n_injuries": 2372,
+        "n_fixtures": 308
+      },
+      "2021": {
+        "status": "nicht verfügbar",
+        "errors": {
+          "plan": "Free plans do not have access to this season, try from 2022 to 2024."
+        },
+        "n_injuries": 0
+      },
+      "2020": {
+        "status": "nicht verfügbar",
+        "errors": {
+          "plan": "Free plans do not have access to this season, try from 2022 to 2024."
+        },
+        "n_injuries": 0
+      },
+      "2019": {
+        "status": "keine Verletzungsdaten laut /leagues"
+      },
+      "2018": {
+        "status": "keine Verletzungsdaten laut /leagues"
+      },
+      "2017": {
+        "status": "keine Verletzungsdaten laut /leagues"
+      },
+      "2016": {
+        "status": "keine Verletzungsdaten laut /leagues"
+      }
+    },
+    "plan": "Free",
+    "requests_today": {
+      "current": 0,
+      "limit_day": 100
+    },
+    "coverage": {
+      "2010": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2011": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2012": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2013": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2014": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2015": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2016": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2017": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2018": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2019": {
+        "injuries": false,
+        "lineups": true
+      },
+      "2020": {
+        "injuries": true,
+        "lineups": true
+      },
+      "2021": {
+        "injuries": true,
+        "lineups": true
+      },
+      "2022": {
+        "injuries": true,
+        "lineups": true
+      },
+      "2023": {
+        "injuries": true,
+        "lineups": true
+      },
+      "2024": {
+        "injuries": true,
+        "lineups": true
+      },
+      "2025": {
+        "injuries": true,
+        "lineups": true
+      },
+      "2026": {
+        "injuries": true,
+        "lineups": true
+      }
+    },
+    "calls_used": 11
+  },
+  "covered": [
+    2022,
+    2023,
+    2024
+  ],
+  "unknown_teams": [],
+  "results": {
+    "App-Modell (elo+dc-mean-v2)": {
+      "validation": null,
+      "test": {
+        "log_loss": 0.9968079273774799,
+        "brier": 0.5954094100746185,
+        "rps": 0.20272748232517246,
+        "accuracy": 0.5098039215686274,
+        "n": 612,
+        "seasons": [
+          2023,
+          2024
+        ],
+        "vs_app": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "vs_market": [
+          0.028299405520569313,
+          0.01736493106134023,
+          0.0392736881314507
+        ],
+        "vs_app_ctrl": [
+          -0.0037988561224316787,
+          -0.008360955291173606,
+          0.0005210711271898128
+        ],
+        "vs_mkt_ctrl": [
+          0.024663886066907774,
+          0.013238724324072021,
+          0.035948497737336306
+        ]
+      }
+    },
+    "Markt Ø vorab": {
+      "validation": null,
+      "test": {
+        "log_loss": 0.9685085218569106,
+        "brier": 0.5756493814810769,
+        "rps": 0.1934051144768711,
+        "accuracy": 0.5310457516339869,
+        "n": 612,
+        "seasons": [
+          2023,
+          2024
+        ],
+        "vs_app": [
+          -0.028299405520569313,
+          -0.0392736881314507,
+          -0.01736493106134023
+        ],
+        "vs_market": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "vs_app_ctrl": [
+          -0.03209826164300098,
+          -0.04389572771634613,
+          -0.020169764400556334
+        ],
+        "vs_mkt_ctrl": [
+          -0.0036355194536615313,
+          -0.01013438035186925,
+          0.002532252707224586
+        ]
+      }
+    },
+    "App + nur Kalibrierung (Kontrolle)": {
+      "validation": null,
+      "test": {
+        "log_loss": 1.0006067834999115,
+        "brier": 0.5984415708900124,
+        "rps": 0.20418212772786384,
+        "accuracy": 0.5049019607843137,
+        "n": 612,
+        "seasons": [
+          2023,
+          2024
+        ],
+        "vs_app": [
+          0.0037988561224316787,
+          -0.0005210711271898148,
+          0.008360955291173606
+        ],
+        "vs_market": [
+          0.03209826164300098,
+          0.02016976440055633,
+          0.043895727716346124
+        ],
+        "vs_app_ctrl": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "vs_mkt_ctrl": [
+          0.028462742189339453,
+          0.017790059739437498,
+          0.039419561411742875
+        ]
+      }
+    },
+    "App + Ausfälle": {
+      "validation": null,
+      "test": {
+        "log_loss": 0.9992672412193033,
+        "brier": 0.5975670032852294,
+        "rps": 0.2036114718690072,
+        "accuracy": 0.5179738562091504,
+        "n": 612,
+        "seasons": [
+          2023,
+          2024
+        ],
+        "vs_app": [
+          0.0024593138418234307,
+          -0.007050864503691967,
+          0.01172004238352867
+        ],
+        "vs_market": [
+          0.030758719362392745,
+          0.018138148223291135,
+          0.04346547850231991
+        ],
+        "vs_app_ctrl": [
+          -0.0013395422806082478,
+          -0.010043082204352644,
+          0.007496240865045768
+        ],
+        "vs_mkt_ctrl": [
+          0.027123199908731205,
+          0.015062063577875207,
+          0.03974463382975582
+        ]
+      }
+    },
+    "Markt + nur Kalibrierung (Kontrolle)": {
+      "validation": null,
+      "test": {
+        "log_loss": 0.9721440413105722,
+        "brier": 0.5789037085042505,
+        "rps": 0.19513446503697998,
+        "accuracy": 0.5294117647058824,
+        "n": 612,
+        "seasons": [
+          2023,
+          2024
+        ],
+        "vs_app": [
+          -0.024663886066907774,
+          -0.03594849773733632,
+          -0.013238724324072025
+        ],
+        "vs_market": [
+          0.0036355194536615313,
+          -0.002532252707224595,
+          0.010134380351869247
+        ],
+        "vs_app_ctrl": [
+          -0.028462742189339453,
+          -0.039419561411742875,
+          -0.01779005973943752
+        ],
+        "vs_mkt_ctrl": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "Markt + Ausfälle": {
+      "validation": null,
+      "test": {
+        "log_loss": 0.9708897541814474,
+        "brier": 0.5784060126975272,
+        "rps": 0.19476450498687325,
+        "accuracy": 0.5375816993464052,
+        "n": 612,
+        "seasons": [
+          2023,
+          2024
+        ],
+        "vs_app": [
+          -0.025918173196032356,
+          -0.04162669001975657,
+          -0.010632769946209266
+        ],
+        "vs_market": [
+          0.002381232324536951,
+          -0.008101044422518409,
+          0.012677399658805768
+        ],
+        "vs_app_ctrl": [
+          -0.029717029318464035,
+          -0.045288097515153766,
+          -0.014399912357308196
+        ],
+        "vs_mkt_ctrl": [
+          -0.00125428712912458,
+          -0.010422983610788946,
+          0.007861299818742784
+        ]
+      }
+    }
+  },
+  "notes": {
+    "App + nur Kalibrierung (Kontrolle)": "Merkmale: Kontrolle: ohne Ausfälle (nur Kalibrierung), L2=1; Gewichte je Saison [b…, cH, cA]: {2023: [0.0, 0.0623, -0.1155], 2024: [0.0, -0.0386, -0.1029]}",
+    "App + Ausfälle": "Merkmale: Fehlende (Diff.), L2=1; Gewichte je Saison [b…, cH, cA]: {2023: [-0.0517, 0.0514, -0.1328], 2024: [-0.0523, -0.0516, -0.1165]}",
+    "Markt + nur Kalibrierung (Kontrolle)": "Merkmale: Kontrolle: ohne Ausfälle (nur Kalibrierung), L2=1; Gewichte je Saison [b…, cH, cA]: {2023: [0.0, 0.0419, -0.1556], 2024: [0.0, -0.0746, -0.1959]}",
+    "Markt + Ausfälle": "Merkmale: Fehlende (Diff.), L2=1; Gewichte je Saison [b…, cH, cA]: {2023: [-0.0547, 0.0296, -0.1738], 2024: [-0.053, -0.0887, -0.2092]}"
+  },
+  "grids": {
+    "App + nur Kalibrierung (Kontrolle)": [
+      [
+        null,
+        "Kontrolle: ohne Ausfälle (nur Kalibrierung)",
+        1.0
+      ],
+      [
+        null,
+        "Kontrolle: ohne Ausfälle (nur Kalibrierung)",
+        10.0
+      ],
+      [
+        null,
+        "Kontrolle: ohne Ausfälle (nur Kalibrierung)",
+        100.0
+      ]
+    ],
+    "App + Ausfälle": [
+      [
+        null,
+        "Fehlende (Diff.)",
+        1.0
+      ],
+      [
+        null,
+        "Fehlende (Diff.)",
+        10.0
+      ],
+      [
+        null,
+        "Fehlende (Diff.)",
+        100.0
+      ],
+      [
+        null,
+        "Fehlende + Fragliche (Diff.)",
+        1.0
+      ],
+      [
+        null,
+        "Fehlende + Fragliche (Diff.)",
+        10.0
+      ],
+      [
+        null,
+        "Fehlende + Fragliche (Diff.)",
+        100.0
+      ]
+    ],
+    "Markt + nur Kalibrierung (Kontrolle)": [
+      [
+        null,
+        "Kontrolle: ohne Ausfälle (nur Kalibrierung)",
+        1.0
+      ],
+      [
+        null,
+        "Kontrolle: ohne Ausfälle (nur Kalibrierung)",
+        10.0
+      ],
+      [
+        null,
+        "Kontrolle: ohne Ausfälle (nur Kalibrierung)",
+        100.0
+      ]
+    ],
+    "Markt + Ausfälle": [
+      [
+        null,
+        "Fehlende (Diff.)",
+        1.0
+      ],
+      [
+        null,
+        "Fehlende (Diff.)",
+        10.0
+      ],
+      [
+        null,
+        "Fehlende (Diff.)",
+        100.0
+      ],
+      [
+        null,
+        "Fehlende + Fragliche (Diff.)",
+        1.0
+      ],
+      [
+        null,
+        "Fehlende + Fragliche (Diff.)",
+        10.0
+      ],
+      [
+        null,
+        "Fehlende + Fragliche (Diff.)",
+        100.0
+      ]
+    ]
+  },
+  "verdict": {
+    "App + Ausfälle schlägt App (Übernahmeregel)": false,
+    "App + Ausfälle schlägt auch die Kontrolle ohne Ausfälle": false,
+    "Markt + Ausfälle schlägt Markt": false,
+    "Markt + Ausfälle schlägt auch die Kontrolle ohne Ausfälle": false
+  }
+}
