@@ -196,3 +196,21 @@ def test_shot_blend_uses_only_previous_seasons():
     df2 = df.copy(); df2.loc[2, ["hg", "hst"]] = [9.0, 1.0]
     th2, _ = models.blended_goals(df2, 0.5)
     assert np.allclose(th[:2], th2[:2])   # spätere Saison ändert frühere Zielwerte nicht
+
+
+# ------------------------------------------------------------ Phase 3: Markt als Eingabe
+def test_market_power_sums_to_one_and_shifts_toward_favourite():
+    from bundesliga_ai import market_blend as mb
+    odds = np.array([[1.50, 4.20, 6.50], [np.nan, 3.0, 3.0]])
+    p = mb.market_power(odds)
+    assert p[0].sum() == pytest.approx(1.0)
+    assert p[0, 0] > models.market_probs(odds[:1])[0, 0]   # Potenz-Methode nimmt dem Außenseiter mehr Marge
+    assert np.isnan(p[1]).all()
+
+
+def test_loglinear_identity_returns_market():
+    from bundesliga_ai import market_blend as mb
+    pm = np.array([[0.5, 0.3, 0.2]])
+    pa = np.array([[0.2, 0.3, 0.5]])
+    p = mb.loglinear_probs(np.log(pm), np.log(pa), [1.0, 0.0, 0.0, 0.0])
+    assert np.allclose(p, pm)
