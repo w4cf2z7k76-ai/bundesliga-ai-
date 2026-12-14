@@ -1,0 +1,2 @@
+Jede Änderung dieser Datei startet den Workflow "Verletzungen/Sperren testen" neu.
+Lauf 1: 2026-12-14

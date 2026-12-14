@@ -1,0 +1,76 @@
+name: Verletzungen/Sperren testen (Phase 4)
+
+# Holt Ausfalldaten von API-Football (Schlüssel nur als Repo-Secret API_FOOTBALL_KEY),
+# rechnet den Vergleich und legt NUR den Bericht mit Kennzahlen im Branch ab.
+# Rohdaten bleiben im Actions-Cache (nicht im öffentlichen Repo).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-pe4pcc]
+    paths:
+      - bundesliga_ai/injuries.py
+      - .github/workflows/injuries.yml
+      - reports/injuries_trigger.txt
+
+permissions:
+  contents: write
+
+concurrency:
+  group: injuries
+  cancel-in-progress: false
+
+jobs:
+  injuries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Schlüssel vorhanden?
+        id: key
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: |
+          if [ -z "$API_FOOTBALL_KEY" ]; then
+            echo "::warning::Secret API_FOOTBALL_KEY fehlt – Test übersprungen"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Archivierte API-Football-Rohdaten laden
+        if: steps.key.outputs.ok == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: data/raw/api-football
+          key: api-football-${{ github.run_id }}
+          restore-keys: api-football-
+      - name: Spieldaten und Quoten laden
+        if: steps.key.outputs.ok == 'true'
+        run: python -m bundesliga_ai.cli import
+      - name: App-Modell auswerten (Parameter für Phase 4)
+        if: steps.key.outputs.ok == 'true'
+        run: python -m bundesliga_ai.cli evaluate > /dev/null
+      - name: Ausfälle abrufen und testen
+        if: steps.key.outputs.ok == 'true'
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: python -m bundesliga_ai.cli injuries --max-calls 90
+      - name: Rohdaten im Cache sichern
+        if: always() && steps.key.outputs.ok == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: data/raw/api-football
+          key: api-football-${{ github.run_id }}
+      - name: Bericht im Branch ablegen
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/injuries_report.md reports/injuries_summary.json
+          git commit -m "Phase 4: Bericht Verletzungen/Sperren (automatisch)" || exit 0
+          git push

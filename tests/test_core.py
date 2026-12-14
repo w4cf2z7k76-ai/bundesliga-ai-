@@ -214,3 +214,42 @@ def test_loglinear_identity_returns_market():
     pa = np.array([[0.2, 0.3, 0.5]])
     p = mb.loglinear_probs(np.log(pm), np.log(pa), [1.0, 0.0, 0.0, 0.0])
     assert np.allclose(p, pm)
+
+
+# ------------------------------------------------------------ Phase 4: Ausfälle
+def test_injury_adjust_zero_weights_returns_base():
+    from bundesliga_ai import injuries as inj
+    base = np.array([[0.5, 0.3, 0.2], [0.2, 0.3, 0.5]])
+    X = np.array([[2.0], [-1.0]])
+    p = inj.adjust_probs(np.log(base), X, np.zeros(3))
+    assert np.allclose(p, base)
+    p2 = inj.adjust_probs(np.log(base), X, np.array([-0.2, 0.0, 0.0]))   # mehr Heim-Ausfälle -> Heimsieg unwahrscheinlicher
+    assert p2[0, 0] < base[0, 0] and p2[0, 2] > base[0, 2]
+
+
+def test_injury_absences_counted_per_side(tmp_path, monkeypatch):
+    import json
+    from bundesliga_ai import injuries as inj
+    monkeypatch.setattr(inj, "RAW", tmp_path)
+    fx = {"errors": [], "paging": {"current": 1, "total": 1}, "response": [
+        {"fixture": {"id": 1}, "teams": {"home": {"id": 157, "name": "Bayern München"},
+                                         "away": {"id": 165, "name": "Borussia Dortmund"}}}]}
+    injs = {"errors": [], "paging": {"current": 1, "total": 1}, "response": [
+        {"player": {"type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": 1}},
+        {"player": {"type": "Missing Fixture"}, "team": {"id": 157}, "fixture": {"id": 1}},
+        {"player": {"type": "Questionable"}, "team": {"id": 165}, "fixture": {"id": 1}},
+        {"player": {"type": "Missing Fixture"}, "team": {"id": 165}, "fixture": {"id": 99}}]}
+    (tmp_path / "fixtures_league-78_season-2023__20261214T000000Z__x.json").write_text(json.dumps(fx))
+    (tmp_path / "injuries_league-78_season-2023__20261214T000000Z__x.json").write_text(json.dumps(injs))
+    df, unknown = inj.load_absences([2023])
+    assert unknown == []
+    r = df.iloc[0]
+    assert (r.home, r.away, r.miss_h, r.miss_a, r.q_h, r.q_a) == ("bayern", "dortmund", 2, 0, 0, 1)
+
+
+def test_injury_fetch_without_key_makes_no_calls(tmp_path, monkeypatch):
+    from bundesliga_ai import injuries as inj
+    monkeypatch.setattr(inj, "RAW", tmp_path)
+    monkeypatch.delenv("API_FOOTBALL_KEY", raising=False)
+    info = inj.fetch_all([2023], 5)
+    assert info["calls_used"] == 0
