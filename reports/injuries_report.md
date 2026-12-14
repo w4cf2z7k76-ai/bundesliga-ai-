@@ -1,6 +1,6 @@
 # Phase 4: Verletzungen und Sperren (API-Football)
 
-Erstellt: 2026-12-14T08:10:17+00:00 (UTC). Quelle: API-Football v3, Liga 78, Rohdaten mit Abrufzeit und SHA-256 unter data/raw/api-football/ (nicht im öffentlichen Repo). Plan: Free, Abfragen in diesem Lauf: 75.
+Erstellt: 2026-12-14T08:16:56+00:00 (UTC). Quelle: API-Football v3, Liga 78, Rohdaten mit Abrufzeit und SHA-256 unter data/raw/api-football/ (nicht im öffentlichen Repo). Plan: Free, Abfragen in diesem Lauf: 1.
 
 ## Verfügbarkeit je Saison
 
@@ -16,6 +16,8 @@ Erstellt: 2026-12-14T08:10:17+00:00 (UTC). Quelle: API-Football v3, Liga 78, Roh
 | 2023/24 | True | ok | 2701 | 308 |
 | 2024/25 | True | ok | 2638 | 308 |
 | 2025/26 | True | nicht verfügbar – plan: Free plans do not have access to this season, try from 2022 to 2024. | 0 | – |
+Spielerminuten 2022/23: 60 Spieler, Seiten laut API 35, Fehler: {'Seite 4': "{'plan': 'Free plans are limited to a maximum value of 3 for the Page parameter'}"}.
+Spielerminuten 2023/24: 60 Spieler, Seiten laut API 39, Fehler: {'Seite 4': "{'plan': 'Free plans are limited to a maximum value of 3 for the Page parameter'}"}.
 
 Saisons mit verwertbaren Ausfalldaten: 2022/23, 2023/24, 2024/25.
 
