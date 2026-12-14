@@ -1,6 +1,6 @@
 # Phase 4: Verletzungen und Sperren (API-Football)
 
-Erstellt: 2026-12-14T07:51:19+00:00 (UTC). Quelle: API-Football v3, Liga 78, Rohdaten mit Abrufzeit und SHA-256 unter data/raw/api-football/ (nicht im öffentlichen Repo). Plan: Free, Abfragen in diesem Lauf: 11.
+Erstellt: 2026-12-14T07:52:00+00:00 (UTC). Quelle: API-Football v3, Liga 78, Rohdaten mit Abrufzeit und SHA-256 unter data/raw/api-football/ (nicht im öffentlichen Repo). Plan: Free, Abfragen in diesem Lauf: 11.
 
 ## Verfügbarkeit je Saison
 
@@ -23,19 +23,21 @@ Saisons mit verwertbaren Ausfalldaten: 2022/23, 2023/24, 2024/25.
 
 Log Loss, kleiner ist besser. Δ mit 95-%-Intervall (Bootstrap über Spielwochen), negativ = besser.
 
-| Modell | Val Log Loss | Test Log Loss | Δ Test vs. App | Δ Test vs. Markt |
-|---|---|---|---|---|
-| App-Modell (elo+dc-mean-v2) | – | 0.9968 | +0.0000 [+0.0000, +0.0000] | +0.0283 [+0.0174, +0.0393] |
-| Markt Ø vorab | – | 0.9685 | -0.0283 [-0.0393, -0.0174] | +0.0000 [+0.0000, +0.0000] |
-| App + nur Kalibrierung (Kontrolle) | – | 1.0006 | +0.0038 [-0.0005, +0.0084] | +0.0321 [+0.0202, +0.0439] |
-| App + Ausfälle | – | 0.9993 | +0.0025 [-0.0071, +0.0117] | +0.0308 [+0.0181, +0.0435] |
-| Markt + nur Kalibrierung (Kontrolle) | – | 0.9721 | -0.0247 [-0.0359, -0.0132] | +0.0036 [-0.0025, +0.0101] |
-| Markt + Ausfälle | – | 0.9709 | -0.0259 [-0.0416, -0.0106] | +0.0024 [-0.0081, +0.0127] |
+| Modell | Val Log Loss | Test Log Loss | Δ Test vs. App | Δ Test vs. Markt | Δ Test vs. eigene Kontrolle |
+|---|---|---|---|---|---|
+| App-Modell (elo+dc-mean-v2) | – | 0.9968 | +0.0000 [+0.0000, +0.0000] | +0.0283 [+0.0174, +0.0393] | – |
+| Markt Ø vorab | – | 0.9685 | -0.0283 [-0.0393, -0.0174] | +0.0000 [+0.0000, +0.0000] | – |
+| App + nur Kalibrierung (Kontrolle) | – | 1.0006 | +0.0038 [-0.0005, +0.0084] | +0.0321 [+0.0202, +0.0439] | +0.0000 [+0.0000, +0.0000] |
+| App + Ausfälle | – | 0.9993 | +0.0025 [-0.0071, +0.0117] | +0.0308 [+0.0181, +0.0435] | -0.0013 [-0.0100, +0.0075] |
+| Markt + nur Kalibrierung (Kontrolle) | – | 0.9721 | -0.0247 [-0.0359, -0.0132] | +0.0036 [-0.0025, +0.0101] | +0.0000 [+0.0000, +0.0000] |
+| Markt + Ausfälle | – | 0.9709 | -0.0259 [-0.0416, -0.0106] | +0.0024 [-0.0081, +0.0127] | -0.0013 [-0.0104, +0.0079] |
 
 Die Kontrollmodelle lernen dieselbe Nachkalibrierung (Heim-/Auswärts-Verschiebung), aber ohne Ausfälle. Nur was „+ Ausfälle“ darüber hinaus gewinnt, stammt aus den Verletzungsdaten.
 
 
 Test: 612 Spiele, Saisons 2023/24, 2024/25.
+
+**Keine Validierung möglich:** Die erste Saison mit Ausfalldaten wird nur zum Lernen gebraucht, danach bleiben nur Test-Saisons. Die Einstellungen unten sind deshalb nicht gewählt, sondern der erste Rastereintrag (Voreinstellung). Ein Test nach der festgeschriebenen Regel ist so nicht möglich.
 
 ## Entscheidung
 

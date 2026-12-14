@@ -356,20 +356,27 @@ def report(o: dict) -> str:
         return "\n".join(L) + "\n"
     L += ["\n## Ergebnis (gemeinsame Spiele mit Ausfalldaten)\n",
           "Log Loss, kleiner ist besser. Δ mit 95-%-Intervall (Bootstrap über Spielwochen), negativ = besser.\n",
-          "| Modell | Val Log Loss | Test Log Loss | Δ Test vs. App | Δ Test vs. Markt |", "|---|---|---|---|---|"]
+          "| Modell | Val Log Loss | Test Log Loss | Δ Test vs. App | Δ Test vs. Markt | Δ Test vs. eigene Kontrolle |",
+          "|---|---|---|---|---|---|"]
     note_ctrl = ("Die Kontrollmodelle lernen dieselbe Nachkalibrierung (Heim-/Auswärts-Verschiebung), aber ohne Ausfälle. "
                  "Nur was „+ Ausfälle“ darüber hinaus gewinnt, stammt aus den Verletzungsdaten.\n")
     d = lambda x: f"{x[0]:+.4f} [{x[1]:+.4f}, {x[2]:+.4f}]"
     for n, r in o["results"].items():
         v, t = r["validation"], r["test"]
         L.append(f"| {n} | {v['log_loss']:.4f} | " if v else f"| {n} | – | ")
-        L[-1] += f"{t['log_loss']:.4f} | {d(t['vs_app'])} | {d(t['vs_market'])} |" if t else "– | – | – |"
+        ck = "vs_app_ctrl" if n.startswith("App +") else "vs_mkt_ctrl" if n.startswith("Markt +") else None
+        L[-1] += (f"{t['log_loss']:.4f} | {d(t['vs_app'])} | {d(t['vs_market'])} | {d(t[ck]) if ck else '–'} |"
+                  if t else "– | – | – | – |")
     L.append("\n" + note_ctrl)
     any_r = next(iter(o["results"].values()))
     for split in ["validation", "test"]:
         if any_r[split]:
             L.append(f"\n{split.capitalize()}: {any_r[split]['n']} Spiele, Saisons "
                      f"{', '.join(_lbl(s) for s in any_r[split]['seasons'])}.")
+    if not any_r["validation"]:
+        L.append("\n**Keine Validierung möglich:** Die erste Saison mit Ausfalldaten wird nur zum Lernen gebraucht, "
+                 "danach bleiben nur Test-Saisons. Die Einstellungen unten sind deshalb nicht gewählt, sondern der erste "
+                 "Rastereintrag (Voreinstellung). Ein Test nach der festgeschriebenen Regel ist so nicht möglich.")
     L += ["\n## Entscheidung\n"]
     L += [f"- {k}: **{'ja' if v else 'nein'}**" for k, v in o["verdict"].items()]
     L += ["\nRegel: ≥ 0,0005 besser auf der Validierung UND besser im Test. Achtung: Die Validierung umfasst nur "
