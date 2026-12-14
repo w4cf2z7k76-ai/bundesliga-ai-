@@ -367,6 +367,7 @@ def cmd_predict(args) -> None:
     cur_ids = df["match_id"][cur]
     store_scores(con, list(cur_ids), lam[cur], pp.version, created, rho)
     con.commit()
+    print_preview(df, cur, preds, lam, rho, ep.version)
     today = dt.date.today().isoformat()
     missing = int(((df["season"] == CURRENT) & df["result"].isna() & (df["kickoff_date"] < today)).sum())
     print(f"{n} Prognosen für {sources.season_label(CURRENT)} gespeichert.")
@@ -379,6 +380,27 @@ def cmd_experiments(args) -> None:
     from . import experiments
     experiments.run()
     print((REPORTS / "experiments_report.md").read_text(encoding="utf-8"))
+
+
+def print_preview(df, cur, preds, lam, rho, elo_name) -> None:
+    """Vorschau der nächsten offenen Spiele im Log (Analyse, keine Tipps)."""
+    open_ = np.where(cur & df["result"].isna().to_numpy() & ~np.isnan(lam).any(1))[0]
+    if not len(open_):
+        return
+    first = df.loc[open_[0], "date"]
+    nxt = [i for i in open_ if (df.loc[i, "date"] - first) / np.timedelta64(1, "D") <= 4]
+    print("\nVorschau nächste Spiele (Modell, keine Wettempfehlung):")
+    for i in nxt:
+        lh, la = lam[i]
+        m = models.score_matrix(lh, la, rho=rho)
+        g = np.add.outer(np.arange(m.shape[0]), np.arange(m.shape[1]))
+        top = sorted(((m[a, b], a, b) for a in range(6) for b in range(6)), reverse=True)[:8]
+        a, e, d = preds[APP_MODEL][i], preds[elo_name][i], preds[DC_MODEL][i]
+        print(f"{df.loc[i, 'kickoff_date']} {df.loc[i, 'home']}-{df.loc[i, 'away']}: "
+              f"App {a[0]:.3f}/{a[1]:.3f}/{a[2]:.3f} | Elo {e[0]:.3f}/{e[1]:.3f}/{e[2]:.3f} | "
+              f"DC {d[0]:.3f}/{d[1]:.3f}/{d[2]:.3f} | xG {lh:.2f}:{la:.2f} rho {rho:+.3f} | "
+              f"O1.5 {m[g > 1].sum():.3f} O2.5 {m[g > 2].sum():.3f} O3.5 {m[g > 3].sum():.3f} "
+              f"BTTS {m[1:, 1:].sum():.3f} | " + " ".join(f"{a}:{b}={p:.3f}" for p, a, b in top))
 
 
 def main(argv=None) -> None:
