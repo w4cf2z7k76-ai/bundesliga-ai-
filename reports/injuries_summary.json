@@ -55,7 +55,7 @@
     },
     "plan": "Free",
     "requests_today": {
-      "current": 13,
+      "current": 0,
       "limit_day": 100
     },
     "coverage": {
@@ -130,23 +130,11 @@
     },
     "players": {
       "2022": {
-        "n_players": 158,
+        "n_players": 332,
         "n_teams": 19,
         "errors": {
-          "161": {
-            "page": "Seite 2 fehlt"
-          },
-          "162": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "163": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "164": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
           "165": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
+            "page": "Seite 3 fehlt"
           },
           "167": {
             "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
@@ -249,7 +237,7 @@
         "complete": false
       }
     },
-    "calls_used": 45
+    "calls_used": 41
   },
   "covered": [
     2022,
