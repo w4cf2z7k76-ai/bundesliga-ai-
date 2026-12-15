@@ -4,6 +4,8 @@
     python -m bundesliga_ai.cli import --offline  # nur aus dem Rohdatenarchiv neu aufbauen
     python -m bundesliga_ai.cli evaluate          # Modelle walk-forward trainieren und testen
     python -m bundesliga_ai.cli predict           # Prognosen für die laufende Saison
+    python -m bundesliga_ai.cli market-blend      # Phase 3: Marktquoten als Modelleingabe
+    python -m bundesliga_ai.cli injuries          # Phase 4: Verletzungen/Sperren (API_FOOTBALL_KEY nötig)
 """
 from __future__ import annotations
 
@@ -381,6 +383,18 @@ def cmd_experiments(args) -> None:
     print((REPORTS / "experiments_report.md").read_text(encoding="utf-8"))
 
 
+def cmd_injuries(args) -> None:
+    from . import injuries
+    injuries.run(args.max_calls)
+    print((REPORTS / "injuries_report.md").read_text(encoding="utf-8"))
+
+
+def cmd_market_blend(args) -> None:
+    from . import market_blend
+    market_blend.run()
+    print((REPORTS / "market_blend_report.md").read_text(encoding="utf-8"))
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="bundesliga_ai")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -390,9 +404,13 @@ def main(argv=None) -> None:
     sub.add_parser("evaluate")
     sub.add_parser("predict")
     sub.add_parser("experiments", help="Phase-2-Vergleich der Verbesserungsideen")
+    sub.add_parser("market-blend", help="Phase 3: Marktquoten als Modelleingabe (Stacking)")
+    pinj = sub.add_parser("injuries", help="Phase 4: Verletzungen/Sperren von API-Football testen")
+    pinj.add_argument("--max-calls", type=int, default=90, help="höchstens so viele API-Abfragen (Gratis: 100/Tag)")
     args = ap.parse_args(argv)
     {"import": cmd_import, "evaluate": cmd_evaluate, "predict": cmd_predict,
-     "experiments": cmd_experiments}[args.cmd](args)
+     "experiments": cmd_experiments, "market-blend": cmd_market_blend,
+     "injuries": cmd_injuries}[args.cmd](args)
 
 
 if __name__ == "__main__":

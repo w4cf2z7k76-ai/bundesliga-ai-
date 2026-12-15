@@ -1,0 +1,4 @@
+Jede Änderung dieser Datei startet den Workflow "Verletzungen/Sperren testen" neu.
+Lauf 1: 2026-12-14
+Lauf 2: 2026-12-14 (Secret eingetragen)
+Lauf: 2026-12-15 (Spielerminuten je Verein)
