@@ -214,14 +214,15 @@ def _pages(params: dict) -> list[dict] | None:
     for p in range(2, ((first.get("paging") or {}).get("total", 1) or 1) + 1):
         nxt = cached("players", {**params, "page": p})
         if not nxt or nxt.get("errors"):
-            return None
+            break      # Gratis-Plan: Seite > 3 gesperrt (nur bei sehr großen Kadern); fehlende Spieler -> NEW_PLAYER_WEIGHT
         pages.append(nxt)
     return pages
 
 
 def player_minutes(season: int) -> dict[int, float] | None:
     """Spieler-ID -> Anteil an möglichen Bundesliga-Minuten (34 × 90) einer Saison, nur aus dem Archiv.
-    Nur wenn die Kader ALLER Vereine vollständig vorliegen, sonst None (keine halbe Gewichtung)."""
+    Nur wenn für ALLE Vereine Kaderdaten vorliegen, sonst None. Bei Kadern über 60 Einträgen (Gratis-Plan: max. 3 Seiten)
+    fehlen einzelne Spieler; sie bekommen das Standardgewicht wie Neuzugänge (im Bericht ausgewiesen)."""
     teams_ = season_team_ids(season)
     if not teams_:
         return None
@@ -458,7 +459,8 @@ def report(o: dict) -> str:
                  f"{r.get('n_injuries', '–')} | {r.get('n_fixtures', '–')} |")
     for ps, r in (f.get("players") or {}).items():
         L.append(f"Spielerminuten {_lbl(int(ps))}: {r['n_players']} Spieler aus {r.get('n_teams')} Vereinen"
-                 + (f", unvollständig bei {len(r['errors'])} Vereinen (gewichtete Merkmale fehlen dann)" if r.get("errors") else "")
+                 + (f"; bei {len(r['errors'])} Verein(en) nur die ersten 60 Kadereinträge (Gratis-Plan max. 3 Seiten), "
+                    f"fehlende Spieler mit Standardgewicht {NEW_PLAYER_WEIGHT}" if r.get("errors") else "")
                  + ".")
     L.append(f"\nSaisons mit verwertbaren Ausfalldaten: {', '.join(_lbl(s) for s in o['covered']) or 'keine'}.")
     if o.get("unknown_teams"):
