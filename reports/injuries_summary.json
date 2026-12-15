@@ -55,7 +55,7 @@
     },
     "plan": "Free",
     "requests_today": {
-      "current": 0,
+      "current": 9,
       "limit_day": 100
     },
     "coverage": {
@@ -130,114 +130,28 @@
     },
     "players": {
       "2022": {
-        "n_players": 332,
+        "n_players": 833,
         "n_teams": 19,
         "errors": {
           "165": {
-            "page": "Seite 3 fehlt"
-          },
-          "167": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "168": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "169": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "170": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "172": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "173": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "174": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "175": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "176": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "182": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "192": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
+            "Seite 4": "{'plan': 'Free plans are limited to a maximum value of 3 for the Page parameter'}"
           }
         },
         "complete": false
       },
       "2023": {
-        "n_players": 0,
+        "n_players": 879,
         "n_teams": 19,
         "errors": {
           "157": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "158": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "160": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "161": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "162": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "163": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "164": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "165": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "167": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "168": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "169": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "170": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "172": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "173": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "176": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "180": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "181": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "182": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
-          },
-          "192": {
-            "budget": "nicht abgerufen (kein Schlüssel oder Budget erschöpft)"
+            "Seite 4": "{'plan': 'Free plans are limited to a maximum value of 3 for the Page parameter'}"
           }
         },
         "complete": false
       }
     },
-    "calls_used": 41
+    "calls_used": 87,
+    "stop_reason": null
   },
   "covered": [
     2022,
