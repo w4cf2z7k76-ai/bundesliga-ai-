@@ -24,6 +24,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,6 +44,7 @@ BASE_URL = "https://v3.football.api-sports.io"
 LEAGUE = 78
 RAW = RAW_DIR / "api-football"
 MIN_GAIN = 0.0005
+MIN_INTERVAL = float(os.environ.get("API_FOOTBALL_MIN_INTERVAL", "6.5"))   # Sekunden zwischen Abfragen
 FIRST_SEASON = 2016
 
 # Schreibweisen von API-Football, die teams.py (noch) nicht kennt
@@ -68,6 +70,7 @@ class Budget:
     def __init__(self, max_calls: int):
         self.left = max_calls
         self.used = 0
+        self.last_error = None
 
 
 def _key_name(endpoint: str, params: dict) -> str:
@@ -92,19 +95,27 @@ def get(endpoint: str, params: dict, budget: Budget, refresh: bool = False) -> d
         return None
     url = f"{BASE_URL}/{endpoint.strip('/')}" + (f"?{urllib.parse.urlencode(params)}" if params else "")
     req = urllib.request.Request(url, headers={"x-apisports-key": key, "User-Agent": "bundesliga-ai-research/0.1"})
-    budget.left -= 1
-    budget.used += 1
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = r.read()
-    except urllib.error.HTTPError as e:
-        print(f"  {endpoint} {params}: HTTP {e.code}")
-        return None
-    parsed = json.loads(data)
-    errs = parsed.get("errors")
+    for attempt in range(3):
+        time.sleep(MIN_INTERVAL)                 # Gratis-Plan: höchstens 10 Abfragen pro Minute
+        budget.left -= 1
+        budget.used += 1
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+        except urllib.error.HTTPError as e:
+            print(f"  {endpoint} {params}: HTTP {e.code}")
+            return None
+        parsed = json.loads(data)
+        errs = parsed.get("errors")
+        if isinstance(errs, dict) and "rateLimit" in errs and attempt < 2 and budget.left > 0:
+            print(f"  {endpoint} {params}: Minutenlimit, warte 65 s")
+            time.sleep(65)
+            continue
+        break
     if isinstance(errs, dict) and any(k in errs for k in ("requests", "rateLimit", "token", "access")):
         # Tageslimit/Zugangsfehler: nicht archivieren, sonst blockiert die Fehlermeldung spätere Läufe
-        print(f"  {endpoint} {params}: {list(errs)} – nicht archiviert")
+        print(f"  {endpoint} {params}: {errs} – nicht archiviert")
+        budget.last_error = str(errs)[:200]
         budget.left = 0
         return parsed
     RAW.mkdir(parents=True, exist_ok=True)
@@ -181,6 +192,7 @@ def fetch_all(seasons: list[int], max_calls: int) -> dict:
                 errs[tid] = e
         info["players"][s] = {"n_players": n, "n_teams": len(team_ids), "errors": errs, "complete": not errs}
     info["calls_used"] = budget.used
+    info["stop_reason"] = budget.last_error
     return info
 
 
@@ -436,7 +448,8 @@ def report(o: dict) -> str:
     L = ["# Phase 4: Verletzungen und Sperren (API-Football)\n",
          f"Erstellt: {dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()} (UTC). "
          f"Quelle: API-Football v3, Liga 78, Rohdaten mit Abrufzeit und SHA-256 unter data/raw/api-football/ "
-         f"(nicht im öffentlichen Repo). Plan: {f.get('plan')}, Abfragen in diesem Lauf: {f.get('calls_used')}.\n",
+         f"(nicht im öffentlichen Repo). Plan: {f.get('plan')}, Abfragen in diesem Lauf: {f.get('calls_used')}"
+         + (f", Abbruch: {f['stop_reason']}" if f.get("stop_reason") else "") + ".\n",
          "## Verfügbarkeit je Saison\n", "| Saison | laut /leagues | Abruf | Ausfälle | Spiele |", "|---|---|---|---|---|"]
     cov = {int(k): v for k, v in (f.get("coverage") or {}).items()}
     for s, r in sorted(((int(k), v) for k, v in f["seasons"].items())):
